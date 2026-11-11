@@ -8,21 +8,22 @@ CS 740 (Advanced Computer Networks, UW-Madison, Fall 2026) course research proje
 
 ## Rules
 
-- Follow PLAN.md phase by phase. Stop after each phase with a short summary of what was done and what is next.
-- Ask before changing any modeling decision in PLAN.md or deviating from it. If something is ambiguous or looks wrong, ask instead of picking silently.
+- Follow PLAN.md phase by phase. Stop after each phase with a short summary.
+- Ask before changing any settled decision in PLAN.md. If something is ambiguous or looks wrong, ask instead of picking silently.
+- Ask before choosing a language, file format, dependency, or new kind of output file.
 - Do only what the current phase asks. Don't touch files that don't need changes. Don't reformat existing code.
 - Simple, clean code. Minimal comments. No speculative abstractions.
-- Python 3.10, stdlib + numpy + pandas + pyyaml. No simpy. No plots unless asked.
-- Outputs are raw CSVs plus simple markdown tables. No polished reports.
+- Simulator: Python 3.10, stdlib + numpy + pandas. Configs are dicts in `run.py`.
+- Testbed code: bash for setup and tc scripts. Any later testbed programs are C with a simple Makefile.
+- Outputs: one raw CSV per kind per experiment, plus a simple markdown table. No plots, no polished reports.
 - Every run is seeded and deterministic.
-- Commit and push after each phase with a clear message. This repo lives on a CloudLab node that is wiped when the experiment expires, so unpushed work is lost.
+- Never commit or push. I review and commit myself.
 
 ## Testbed safety
 
-- Reach nodes over ssh as `$CL_USER@<host>` using `testbed/hosts.env`.
 - Never modify eno1 (control network) on any node.
-- Shape only on the router's linkB VLAN interface (the one holding 10.10.2.1). Never attach qdiscs to the physical port eno1d1.
+- Shape only on the router's linkB VLAN interface (the one holding 10.10.2.1). Never attach qdiscs to eno1d1.
 - Find interfaces by IP, never by name.
 - Use sudo for tc, ethtool, sysctl. Install packages with `DEBIAN_FRONTEND=noninteractive`.
-- Testbed scripts must be idempotent: remove existing qdiscs/routes before re-adding.
-- Don't run heavy simulator sweeps while testbed validation runs (shared CPU).
+- Scripts must be safe to rerun.
+- Don't run heavy simulator sweeps while testbed validation runs.
