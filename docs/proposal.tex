@@ -1,0 +1,52 @@
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\usepackage{usenix-2020-09}
+\usepackage{amsmath}
+\hypersetup{pdftitle={Progress-Aware Network Scheduling for Heterogeneous AI Traffic},
+            pdfauthor={Ayushi Chaudhary}}
+\begin{document}
+\date{}
+\title{\Large \bf Progress-Aware Network Scheduling for Heterogeneous AI Traffic}
+\author{\rm Ayushi Chaudhary\\University of Wisconsin--Madison}
+\maketitle
+
+\section{Motivation and Problem}
+Distributed AI workloads generate heterogeneous network traffic whose delays have very different consequences for application progress. Collective communication can block the next compute phase; dataset prefetches become critical as input queues drain; small metadata operations can gate much larger downstream reads; and checkpoint transfers consume bandwidth while protecting completed computation from failures. When these operations share a bottleneck, conventional policies typically prioritize by flow size, static traffic class, deadline, or job identity rather than by their effect on accelerator progress.
+
+\textbf{RQ1:} \emph{When heterogeneous AI operations contend for shared network capacity, can scheduling by runtime-derived accelerator-time cost reduce wasted accelerator time compared with flow-size, deadline, static-priority, coflow, and job-level policies, while avoiding starvation?} \textbf{RQ2:} \emph{How little application information is needed to obtain most of this benefit?}
+
+The prototype is scoped to converged or partially shared AI infrastructures with a \emph{single controlled bottleneck}; multiple bottlenecks are future work. The accounting unit is a \emph{compute-gating event}: a point at which one or more accelerators cannot proceed until prerequisite network operations finish. A gating event may represent an all-reduce, availability of the next training batch, or completion of metadata and dependent reads. Its delay cost is measured in accelerator-seconds, avoiding double-counting when several transfers gate the same compute stage.
+
+\section{Related Work}
+ATC combines weighted cost per unit service with slack-based lookahead~\cite{atc1987}; this work adapts the classical rule into a preemptive network index rather than claiming a new generic scheduler. Coflow systems Varys and Sincronia optimize groups whose value depends on the last flow completing~\cite{varys2014,sincronia2018}. PDQ provides deadline-aware preemptive flow scheduling~\cite{pdq2012}, while Aequitas uses QoS/admission control for performance-critical RPCs~\cite{aequitas2022}.
+
+Muri and CASSINI reduce AI-cluster contention through job-level multi-resource scheduling and communication-phase placement~\cite{muri2022,cassini2024}; this work is complementary because it allocates residual contention once it occurs. Crux prioritizes communication using job-level {GPU} computation intensity~\cite{crux2024}. \textbf{SAFS is the closest prior work}: it exposes lightweight AI-runtime semantics and schedules communication to avoid computation bubbles~\cite{safs2026}. This project instead jointly considers collectives, prefetch, dependency-gated metadata, and checkpoints in an accelerator-time currency, while measuring which semantic fields are necessary. STORM anchors the no-hint endpoint by scheduling RDMA with NIC-visible request size/backlog only~\cite{storm2026}. The project also follows the course's flow-scheduling/resource-allocation theme exemplified by Hedera~\cite{hedera2010}.
+
+\section{Proposed Approach}
+Each job is a dependency graph ending in gating events. Event $e$ has weight $A_e$ (logical accelerators affected). Operation $i$ has due time $d_i$ and service $p_i=b_i/B$. To avoid rewarding fragmentation, $p_e=W_e/B$ uses the remaining bottleneck work $W_e$ required to satisfy event $e$. Metadata inherits $A_e$ but gets $d_i=d_e-\hat D_i$, where $\hat D_i$ is nominal full-rate downstream critical-path time; prefetch deadlines also include CPU preprocessing.
+
+The proposed scheduler adapts ATC into a preemptive, periodically recomputed network index:
+\[
+I_i(t)=\frac{A_{e(i)}}{p_{e(i)}}
+\exp\!\left(-\frac{\max(0,d_i-t-p_i)}{k\bar p}\right),
+\]
+where $\bar p$ is mean remaining operation service and $k$ is a swept lookahead parameter. A logically centralized controller computes band thresholds and fairness each epoch. Each active job receives $G_j=\min(\alpha B/N,\mathrm{demand}_j)$, $0\le\alpha\le1$; sweeping $\alpha$ exposes the efficiency--fairness tradeoff.
+
+Because controller epochs are too slow for short RPCs, hosts compute/refresh bands at issuance and later epochs/chunk boundaries and mark packets (e.g., DSCP). A classful qdisc at the bottleneck router enforces per-job minimum rates and priority bands for borrowing excess bandwidth.
+
+The core prototype covers collectives, prefetch I/O, and metadata/dependencies. As an extension, an asynchronous checkpoint protecting $\Delta$ seconds across $A$ accelerators, with job-level failure hazard $\lambda$, $\tau=b/r$, and $\lambda\tau\ll1$, has first-order cost $C_{\mathrm{ckpt}}\approx\lambda A\Delta\tau$. It is thus approximately a zero-slack reliability operation with weight $\lambda A\Delta$, letting recovery risk compete with immediate stall cost.
+
+\textbf{Hypotheses.} The evaluation tests three falsifiable claims: progress-aware ordering should outperform size- or slack-only policies when network size and application value disagree; a small subset of runtime semantics should recover most of the benefit of full dependency knowledge; and performance should degrade gracefully under stale or noisy estimates. Under no contention, all policies should perform similarly, serving as a control that any observed gain comes from better resource allocation rather than workload artifacts.
+
+\section{Evaluation Plan}
+The evaluation begins with a discrete-event simulator, followed by a CloudLab prototype whose traffic traverses a Linux router with a shaped egress bottleneck. Emulated workers use compute phases parameterized from representative training timelines but generate real TCP/Gloo or MPI traffic; each represents a configurable number of logical accelerators. Workers record ground-truth idle time when gating events miss due times, yielding wasted accelerator-seconds.
+
+Baselines are fair sharing, static QoS, SRPT-style size priority (no semantics), EDF/PDQ-style slack-only priority, a SAFS-inspired no-bubble policy, ATC without slack ($k\!\rightarrow\!\infty$), weighted coflow ordering, and Crux-style job priority. The proposed system uses estimated parameters; full-information ATC uses simulator ground truth, and small instances also use exact offline optima. The evaluation measures accelerator idle time, iteration/job completion, DataLoader starvation, exposed collective time, fairness, and control overhead.
+
+Experiments test size--value disagreements, dynamic priority reversals, the $\alpha$ efficiency--fairness curve, noisy/stale estimates, and the semantic ladder from no hints to role, slack, accelerator count, and dependencies. Checkpoint evaluation uses injected failures and large-scale simulation.
+
+\section{Timeline}
+\textbf{Oct. 13--26:} simulator, baselines, workloads. \textbf{Oct. 27--Nov. 9:} first results and CloudLab skeleton; Nov. 10 midterm. \textbf{Nov. 10--23:} controller, enforcement, core evaluation. \textbf{Nov. 24--Dec. 2:} robustness/fairness and demo prep; Dec. 3--4 demo. \textbf{Dec. 4--11:} checkpoint extension if stable; final analysis/report.
+
+\bibliographystyle{abbrv}
+\bibliography{references}
+\end{document}
