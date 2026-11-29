@@ -82,8 +82,8 @@ Validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` ou
 
 `receiver.c` (recv0):
 - epoll server.
-- Each connection carries a sequence of ops: an 16-byte header {op_id, bytes}, then the payload.
-- After the full payload, it replies with an 8-byte ack.
+- Each connection carries a sequence of pieces: a 16-byte header {op_id, bytes}, then the payload.
+- After a piece's full payload, it replies with an 8-byte ack.
 
 `worker.c` (send0), one process per job:
 - Reads a key=value job config: A, T_c, f_bwd, buckets, Q, P, R, read/meta bytes, T_pre, N_iter, seed.
@@ -92,21 +92,26 @@ Validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` ou
   - Gradient buckets are released during the backward pass and form the sync event.
   - DataLoader pipeline: metadata, then reads, then T_pre, then the queue.
 - Single-threaded event loop (epoll + timerfd). Non-blocking sockets.
-- A pool of persistent TCP connections per job to recv0. An op takes a free connection, sends its header and payload in 64 KB chunks, and completes when the ack arrives.
-- Before each chunk, recompute the op's band and, if it changed, `setsockopt(IP_TOS)`.
+- A pool of persistent TCP connections per job to recv0. An op takes a free connection and sends its payload as 64 KB chunks, each framed as its own piece {op_id, bytes}; the op completes when all its bytes are acked.
+- Before each chunk and every epoch, recompute the op's band (T2 decision, used from T3 on: rank bands + migrate on promotion):
+  - A demotion re-marks the op's connection in place (`setsockopt(IP_TOS)`); demotion never reorders.
+  - A promotion moves the op's remaining chunks, at the next chunk boundary, to a free pooled connection marked with the new band. The old connection delivers what it holds and is freed when acked. The pool is twice the number of ops that can be active at once.
+- `B` in the worker (p_e, metadata lead, slack) is the measured goodput, ~934 Mbps, not the 1 Gbps shaping rate.
+- `net.ipv4.tcp_slow_start_after_idle = 0` on send0, so pooled connections stay warm.
 - All timing is taken on send0, so no clock sync is needed.
 - Logs per gating event: due, completion, stall, A. It computes wasted accel-s exactly as the simulator does.
 
 `bands.c`, shared by all workers. Policy is a command-line flag. Every policy uses the same enforcement; only the band function differs.
 - `fair`: every op in band 7.
 - `static_qos`: collective 0, metadata 1, read 2.
-- `srpt`: log-scale bands by remaining bytes.
+- `srpt`: bands by remaining bytes (controller ranking, as for edf and atc).
 - `edf`: bands by due time `d_i` (earliest first, the same order as the simulator's edf).
 - `atc`: the ATC index from the proposal, mapped to bands by the controller's thresholds.
 
 `controller.c` (send0):
 - Workers publish each active op's (index, remaining bytes) into a shared-memory table.
-- Every 10 ms epoch, the controller computes `p_bar` and 7 quantile thresholds over the active ATC indices and publishes them. Workers read them when computing bands.
+- Every 10 ms epoch, the controller computes `p_bar` and 7 cut points over the active ops' ranking keys (ATC index for atc, -remaining bytes for srpt, -due time for edf) and publishes them. Workers read them when computing bands.
+- Rank bands (T2 decision): the op at rank r gets band min(r, 7); each cut point sits halfway between the two neighbouring ops it separates. With no active ops, every new op gets band 0.
 - Note for the report: across hosts, this would be a network controller. Shared memory is used because all workers run on one host.
 
 `run_tb.sh`:
@@ -123,6 +128,7 @@ Sanity checks before experiments:
 - The testbed bottleneck is 1 Gbps. Scale all bytes by 0.1 relative to the simulator configs; keep T_c, A, Q and P.
 - Also run the simulator with the same scaled configs at `B` = the testbed's measured goodput (~934 Mbps, T1 v1), so both see the same capacity.
 - Testbed `fair` shares per job (HTB per-job classes), so it is compared with the simulator's `fair_job`.
+- Testbed settings, fixed by the T2 diagnostics and the same for every policy: rank bands + migrate on promotion, worker `B` = 934 Mbps, receiver `TCP_WINDOW_CLAMP` = 128 KB, epoch 10 ms (`tb/conf/*/scenario.conf`).
 - Scenarios: E0 (alone + mix), E1a, E2-slack, E2-value. Policies: fair, static_qos, srpt, edf, atc. 5 seeds each.
 - Table per scenario:
   - Testbed wasted accel-s (mean ± std) next to the simulator value for the same policy.

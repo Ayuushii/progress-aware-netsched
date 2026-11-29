@@ -2,7 +2,7 @@
  * Usage: worker --policy=<fair|static_qos|srpt|edf|atc> <job.conf>
  * Compute is timers; gradient buckets and DataLoader ops are real TCP transfers
  * to the receiver over a pool of persistent connections. Each op's band is
- * recomputed before every 64 KB chunk and every 10 ms epoch, and marked with
+ * recomputed before every 64 KB chunk and every epoch (epoch_ms, default 10), and marked with
  * setsockopt(IP_TOS); with bands=fixed it keeps the band it got at op start, and with
  * bands=*_migrate a promotion moves the op's remaining chunks to a free connection.
  * Writes events_<job>.csv and jobs_<job>.csv to out. */
@@ -30,7 +30,6 @@
 #include "bands.h"
 #include "common.h"
 
-#define EPOCH 0.01
 #define TIMER_ID UINT32_MAX
 
 enum { S_READY, S_COMPUTE, S_WAIT_SYNC, S_WAIT_DATA, S_DONE };
@@ -48,8 +47,14 @@ struct event {
  * the op's next chunks (-1 if none); band is that connection's band, want the latest computed band. */
 struct op {
   int used, kind, ev, conn, band, want;
+  int wconn, moves;          /* connection of the latest chunks; number of migrations */
   uint64_t id, size, sent, acked;
   double lead, rem;
+  double t_new, t_old;       /* last ack on wconn / on any connection the op migrated away from */
+};
+struct move_log {
+  int ev, kind, moves;
+  double done, t_new, t_old;
 };
 /* op: the op whose chunks this connection is writing (-1 if none). owner: the op its unacked
  * chunks belong to (-1 = free); a connection carries one op's data at a time. ring: payload
@@ -69,10 +74,10 @@ struct timer {
 
 static struct {
   double job, A, T_c, N_iter, sigma, f_bwd, buckets, bucket_bytes, R, read_bytes, meta_bytes, Q, P,
-      q0, T_pre, seed, B, k, port, conns, notsent_lowat;
+      q0, T_pre, seed, B, k, port, conns, notsent_lowat, epoch_ms;
   char name[64], scenario[64], dst[64], comp_file[256], out[256], bands[16];
 } cfg = {.f_bwd = 0.6, .meta_bytes = 4096, .Q = 4, .P = 2, .q0 = -1, .T_pre = 0.005, .k = 2,
-         .notsent_lowat = 131072, .bands = "octile"};
+         .notsent_lowat = 131072, .epoch_ms = 10, .bands = "octile"};
 
 static const struct key {
   const char *name;
@@ -84,7 +89,7 @@ static const struct key {
 #define STR(x) {#x, NULL, cfg.x, sizeof cfg.x}
     NUM(job), NUM(A), NUM(T_c), NUM(N_iter), NUM(sigma), NUM(f_bwd), NUM(buckets),
     NUM(bucket_bytes), NUM(R), NUM(read_bytes), NUM(meta_bytes), NUM(Q), NUM(P), NUM(q0),
-    NUM(T_pre), NUM(seed), NUM(B), NUM(k), NUM(port), NUM(conns), NUM(notsent_lowat),
+    NUM(T_pre), NUM(seed), NUM(B), NUM(k), NUM(port), NUM(conns), NUM(notsent_lowat), NUM(epoch_ms),
     STR(name), STR(scenario), STR(dst), STR(comp_file), STR(out), STR(bands),
 };
 
@@ -101,6 +106,9 @@ static struct timer *heap;
 static int n_heap;
 static uint64_t tseq, next_id = 1, start_ns;
 static uint64_t n_demote, n_promote, n_migrate, n_deferred; /* mid-op band changes */
+static struct move_log *moves;
+static int n_moves;
+static double epoch;
 static struct shm *shm;
 static int ep, tfd;
 
@@ -319,7 +327,8 @@ static int try_migrate(int i) {
   old->op = -1;
   set_out(oc, 0);
   conns[nc].owner = conns[nc].op = i;
-  o->conn = nc;
+  o->conn = o->wconn = nc;
+  o->moves++;
   o->band = o->want;
   set_tos(nc, o->band);
   n_migrate++;
@@ -392,7 +401,7 @@ static void send_more(int ci) {
 static void assign(int i, int ci) {
   struct op *o = &ops[i];
   conns[ci].owner = conns[ci].op = i;
-  o->conn = ci;
+  o->conn = o->wconn = ci;
   o->band = -1;
   reband(i, 1);
   o->band = o->want;
@@ -515,6 +524,11 @@ static void sync_done(void) {
 static void op_complete(int i) {
   int e = ops[i].ev, kind = ops[i].kind;
   double t = now();
+  if (ops[i].moves) {
+    static int cap;
+    if (n_moves == cap) moves = realloc(moves, (cap = cap ? 2 * cap : 256) * sizeof *moves);
+    moves[n_moves++] = (struct move_log){e, kind, ops[i].moves, t, ops[i].t_new, ops[i].t_old};
+  }
   __atomic_store_n(&shm->slot[job - 1][i].active, 0, __ATOMIC_RELEASE);
   ops[i].used = 0;
   if (kind == K_META)
@@ -544,6 +558,7 @@ static void on_readable(int ci) {
     int i = cn->owner;
     if (i < 0 || !cn->n || ops[i].id != id) die("unexpected ack %llu", (unsigned long long)id);
     ops[i].acked += cn->ring[cn->head];
+    *(ci == ops[i].wconn ? &ops[i].t_new : &ops[i].t_old) = now();
     cn->head = (cn->head + 1) % RING;
     cn->n--;
     if (ops[i].acked == ops[i].size) op_complete(i);
@@ -567,7 +582,7 @@ static void fire(const struct timer *tm) {
     break;
   case T_EPOCH:
     reband_all();
-    push(tm->t + EPOCH, T_EPOCH, 0, 0);
+    push(tm->t + epoch, T_EPOCH, 0, 0);
     break;
   }
 }
@@ -624,6 +639,15 @@ static void write_csvs(void) {
           (int)cfg.seed, job, cfg.name, cfg.A, cfg.T_c, n_iter, c, finish, coll_stall, data_stall,
           cfg.A * coll_stall, cfg.A * data_stall, cfg.A * (coll_stall + data_stall));
   fclose(f);
+  static const char *kinds[] = {"coll", "meta", "read"};
+  snprintf(path, sizeof path, "%s/migrations_%d.csv", cfg.out, job);
+  if (!(f = fopen(path, "w"))) die("open %s", path);
+  fprintf(f, "scenario,policy,seed,job,event,iter,kind,moves,completion,last_ack_new,last_ack_old\n");
+  for (int m = 0; m < n_moves; m++)
+    fprintf(f, "%s,%s,%d,%d,%d,%d,%s,%d,%.9f,%.9f,%.9f\n", cfg.scenario, policy_name, (int)cfg.seed, job,
+            moves[m].ev, evs[moves[m].ev].iter, kinds[moves[m].kind], moves[m].moves, moves[m].done,
+            moves[m].t_new, moves[m].t_old);
+  fclose(f);
 }
 
 int main(int argc, char **argv) {
@@ -666,7 +690,8 @@ int main(int argc, char **argv) {
     try_fetch();
   }
   try_start();
-  push(EPOCH, T_EPOCH, 0, 0);
+  epoch = cfg.epoch_ms / 1000.0;
+  push(epoch, T_EPOCH, 0, 0);
 
   struct epoll_event evv[64];
   while (state != S_DONE) {

@@ -1,6 +1,7 @@
-/* Sink on recv0. Each connection carries a sequence of ops: a 16-byte header
+/* Sink on recv0. Each connection carries a sequence of pieces: a 16-byte header
  * {op_id, bytes}, then the payload. After the full payload it replies with the
- * 8-byte op_id as the ack. Usage: receiver <ip> <port> */
+ * 8-byte op_id as the ack. Usage: receiver <ip> <port> [window_clamp_bytes]
+ * A window clamp caps each connection's receive window (TCP_WINDOW_CLAMP). */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -54,15 +55,16 @@ static int on_read(struct rconn *c) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    fprintf(stderr, "usage: %s <ip> <port>\n", argv[0]);
+  if (argc != 3 && argc != 4) {
+    fprintf(stderr, "usage: %s <ip> <port> [window_clamp_bytes]\n", argv[0]);
     return 1;
   }
-  int one = 1;
+  int one = 1, clamp = argc == 4 ? atoi(argv[3]) : 0;
   int ls = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
   struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(atoi(argv[2]))};
   if (inet_pton(AF_INET, argv[1], &a.sin_addr) != 1) die("bad ip");
   setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  if (clamp > 0) setsockopt(ls, IPPROTO_TCP, TCP_WINDOW_CLAMP, &clamp, sizeof clamp);
   if (bind(ls, (struct sockaddr *)&a, sizeof a) < 0 || listen(ls, 1024) < 0) die("bind/listen");
 
   int ep = epoll_create1(0);
@@ -78,6 +80,7 @@ int main(int argc, char **argv) {
         int fd;
         while ((fd = accept4(ls, NULL, NULL, SOCK_NONBLOCK)) >= 0) {
           setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+          if (clamp > 0) setsockopt(fd, IPPROTO_TCP, TCP_WINDOW_CLAMP, &clamp, sizeof clamp);
           c = calloc(1, sizeof *c);
           c->fd = fd;
           struct epoll_event e = {.events = EPOLLIN, .data.ptr = c};

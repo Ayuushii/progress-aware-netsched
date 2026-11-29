@@ -1,6 +1,6 @@
-/* Band controller on send0. Usage: controller <njobs> <B bytes/s> [octile|rank]
+/* Band controller on send0. Usage: controller <njobs> <B bytes/s> [octile|rank] [epoch_ms]
  * Creates the shared-memory table, starts all workers together once njobs have
- * connected, then every 10 ms reads all active ops' rank keys and publishes
+ * connected, then every epoch (default 10 ms) reads all active ops' rank keys and publishes
  * p_bar (mean remaining service) and 7 cut points: octiles (default), or rank
  * bands (band = rank, capped at 7, so bands move only when order changes). Across hosts this
  * would be a network controller; shared memory works because all workers run
@@ -19,8 +19,6 @@
 
 #include "common.h"
 
-#define EPOCH_NS 10000000ull
-
 static volatile sig_atomic_t stop;
 static void on_signal(int sig) { (void)sig; stop = 1; }
 
@@ -38,13 +36,14 @@ static int band_of_rank(int r, int n) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "octile") && strcmp(argv[3], "rank"))) {
-    fprintf(stderr, "usage: %s <njobs> <B bytes/s> [octile|rank]\n", argv[0]);
+  if (argc < 3 || argc > 5 || (argc >= 4 && strcmp(argv[3], "octile") && strcmp(argv[3], "rank"))) {
+    fprintf(stderr, "usage: %s <njobs> <B bytes/s> [octile|rank] [epoch_ms]\n", argv[0]);
     return 1;
   }
+  uint64_t epoch_ns = (uint64_t)((argc == 5 ? atof(argv[4]) : 10.0) * 1e6);
   int njobs = atoi(argv[1]);
   double B = atof(argv[2]);
-  rank_mode = argc == 4 && !strcmp(argv[3], "rank");
+  rank_mode = argc >= 4 && !strcmp(argv[3], "rank");
   struct sigaction sa = {.sa_handler = on_signal};
   sigaction(SIGTERM, &sa, NULL);
   sigaction(SIGINT, &sa, NULL);
@@ -64,8 +63,9 @@ int main(int argc, char **argv) {
   __atomic_store_n(&s->start_ns, start, __ATOMIC_RELEASE);
 
   int tfd = timerfd_create(CLOCK_MONOTONIC, 0);
-  uint64_t first = start + EPOCH_NS;
-  struct itimerspec its = {.it_interval = {0, EPOCH_NS}, .it_value = {first / 1000000000ull, first % 1000000000ull}};
+  uint64_t first = start + epoch_ns;
+  struct itimerspec its = {.it_interval = {epoch_ns / 1000000000ull, epoch_ns % 1000000000ull},
+                           .it_value = {first / 1000000000ull, first % 1000000000ull}};
   timerfd_settime(tfd, TFD_TIMER_ABSTIME, &its, NULL);
 
   static double keys[MAXJOBS * MAXOPS];

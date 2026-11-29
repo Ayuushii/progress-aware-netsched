@@ -73,3 +73,19 @@ TOS is applied when each packet is transmitted: queued data and retransmissions 
 Under (e), D stalls in 52-63 of its 398 fetched batches per seed, mean 7.7-9.4 ms, max 19-26 ms. In the simulator, D never stalls under atc.
 
 Earlier single-run comparison (seed 0, before chunk framing, with whole ops on one connection; same order): octile 321.3 (31,068 retransmits), rank 277.1 (39,714), fixed 63.0 (65).
+
+## 6. Diagnostics before T3 (E2-value, seeds 0-4, atc with rank bands + migrate, worker B = 934 Mbps)
+
+"Stall on old-conn data" is the share of stall time during which a migrated op of the stalled event had all chunks acked on its new connection but was still waiting for data on the connection it moved away from (`migrations.csv`; `tb/diag_table.py`). Window clamp = receiver `TCP_WINDOW_CLAMP` 128 KB (about 2x the 46 KB path BDP).
+
+| config | wasted | C (coll) | D (data) | retransmits | D stalled batches | D stall on old-conn data | C stall on old-conn data |
+|---|---|---|---|---|---|---|---|
+| base | 66.3 ± 4.1 | 38.6 | 27.7 | 640 | 11.5% | 14% | 60% |
+| window clamp 128 KB | 59.4 ± 3.0 | 38.5 | 20.9 | 344 | 9.8% | 11% | 61% |
+| epoch 2 ms | 75.2 ± 12.4 | 41.7 | 33.5 | 1,049 | 9.9% | 29% | 72% |
+| clamp + 2 ms | 64.7 ± 13.0 | 41.2 | 23.5 | 1,103 | 9.6% | 20% | 74% |
+| testbed fair, clamp | 42.4 ± 0.4 | 42.4 | 0.0 | 1 | 0.0% | - | - |
+| simulator atc, 934 Mbps | 33.9 ± 0.4 | 33.9 | 0.0 | | | | |
+| simulator fair_job, 934 Mbps | 41.3 ± 0.3 | 41.3 | 0.0 | | | | |
+
+T3 configuration: rank bands + migrate, worker B = 934 Mbps, window clamp 128 KB, epoch 10 ms. About 21 promotions per worker-run had to wait because no pooled connection was free. Raw: `../T2_diag_<config>/`.

@@ -1,4 +1,5 @@
 import argparse
+import copy
 import os
 import pprint
 
@@ -72,6 +73,29 @@ CONFIGS = {
                                   'instances have no jobs (not aliased to atc_noslack)'},
         'labels': {'static_qos': 'FIFO (no classes in static mode)'},
     },
+}
+
+
+def scaled(spec, f=0.1, meta=410):
+    """Job spec with bytes scaled by f (metadata set to `meta` bytes) for the 1 Gbps testbed."""
+    s = copy.deepcopy(spec)
+    if 'buckets' in s:
+        s['buckets']['bytes'] *= f
+    if 'data' in s:
+        s['data']['read_bytes'] *= f
+        s['data']['meta_bytes'] = meta
+    return s
+
+
+T3_JOBS = {'E0': ['coll', 'data', 'both'], 'E1a': ['L', 'S'], 'E2': ['C', 'D_slack', 'C_value', 'D_value']}
+CONFIGS['T3'] = {
+    'H': 10.0, 'seeds': 5, 'alpha': 0.2, 'k': 2.0, 'B': 934e6 / 8,
+    'job_types': {n: scaled(CONFIGS[e]['job_types'][n]) for e, names in T3_JOBS.items() for n in names},
+    'scenarios': {'E0_coll_alone': ['coll'], 'E0_data_alone': ['data'], 'E0_both_alone': ['both'],
+                  'E0_mix': ['coll', 'data'], 'E1a_mix': ['L', 'S'], 'E2_slack': ['C', 'D_slack'],
+                  'E2_value': ['C_value', 'D_value']},
+    'changes': ['Testbed comparison (PLAN T3): E0/E1a/E2 job types with bytes scaled by 0.1 (metadata 410 B), '
+                'B = measured testbed goodput 934 Mbps.'],
 }
 
 

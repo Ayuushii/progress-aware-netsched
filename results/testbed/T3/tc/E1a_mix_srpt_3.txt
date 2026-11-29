@@ -1,0 +1,256 @@
+class htb 1:213 parent 1:200 leaf 213: prio 3 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 3949494 bytes 2647 pkt (dropped 0, overlimits 2606 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 6 borrowed: 2641 giants: 0
+ tokens: -1352617 ctokens: 178
+
+class htb 1:212 parent 1:200 leaf 212: prio 2 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 25733788 bytes 17330 pkt (dropped 0, overlimits 16961 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 22 borrowed: 17308 giants: 0
+ tokens: -1675763 ctokens: 178
+
+class htb 1:100 parent 1:1 rate 100Mbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 523075806 bytes 346709 pkt (dropped 0, overlimits 345223 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 72765 borrowed: 273500 giants: 0
+ tokens: 1876 ctokens: 178
+
+class htb 1:211 parent 1:200 leaf 211: prio 1 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 94521686 bytes 63655 pkt (dropped 0, overlimits 62307 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 58 borrowed: 63597 giants: 0
+ tokens: 1842839 ctokens: 178
+
+class htb 1:210 parent 1:200 leaf 210: prio 0 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 647621998 bytes 436219 pkt (dropped 0, overlimits 426955 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 140 borrowed: 436079 giants: 0
+ tokens: -28559 ctokens: 178
+
+class htb 1:217 parent 1:200 leaf 217: prio 7 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 2012774 bytes 1369 pkt (dropped 0, overlimits 1324 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 13 borrowed: 1356 giants: 0
+ tokens: 1514283 ctokens: 178
+
+class htb 1:216 parent 1:200 leaf 216: prio 6 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 3606 bytes 3 pkt (dropped 0, overlimits 2 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 2 borrowed: 1 giants: 0
+ tokens: -1784510 ctokens: 114
+
+class htb 1:215 parent 1:200 leaf 215: prio 5 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 6014384 bytes 4052 pkt (dropped 0, overlimits 3964 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 8 borrowed: 4044 giants: 0
+ tokens: 1678476 ctokens: 178
+
+class htb 1:214 parent 1:200 leaf 214: prio 4 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 39364 bytes 26 pkt (dropped 0, overlimits 26 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 2 borrowed: 24 giants: 0
+ tokens: -1456598 ctokens: -92
+
+class htb 1:110 parent 1:100 leaf 110: prio 0 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 298870630 bytes 197851 pkt (dropped 0, overlimits 197399 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 127 borrowed: 197724 giants: 0
+ tokens: -1256256 ctokens: 178
+
+class htb 1:111 parent 1:100 leaf 111: prio 1 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 45979736 bytes 30472 pkt (dropped 0, overlimits 30361 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 76 borrowed: 30396 giants: 0
+ tokens: 1838277 ctokens: 178
+
+class htb 1:1 root rate 1Gbit ceil 1Gbit burst 1375b cburst 1375b 
+ Sent 1302991302 bytes 872279 pkt (dropped 0, overlimits 730568 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 739480 borrowed: 0 giants: 0
+ tokens: 178 ctokens: 178
+
+class htb 1:112 parent 1:100 leaf 112: prio 2 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 33028068 bytes 21886 pkt (dropped 0, overlimits 21809 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 60 borrowed: 21826 giants: 0
+ tokens: 1837856 ctokens: 178
+
+class htb 1:2 parent 1:1 leaf 2: prio 7 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 18402 bytes 269 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 68 borrowed: 201 giants: 0
+ tokens: -33095 ctokens: 178
+
+class htb 1:200 parent 1:1 rate 100Mbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 779897094 bytes 525301 pkt (dropped 0, overlimits 514063 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 59271 borrowed: 465779 giants: 0
+ tokens: 1917 ctokens: 178
+
+class htb 1:113 parent 1:100 leaf 113: prio 3 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 11566770 bytes 7671 pkt (dropped 0, overlimits 7634 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 31 borrowed: 7640 giants: 0
+ tokens: 1837986 ctokens: 178
+
+class htb 1:114 parent 1:100 leaf 114: prio 4 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 1806120 bytes 1196 pkt (dropped 0, overlimits 1193 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 8 borrowed: 1188 giants: 0
+ tokens: -1427151 ctokens: 178
+
+class htb 1:115 parent 1:100 leaf 115: prio 5 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 1620594 bytes 1079 pkt (dropped 0, overlimits 1069 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 14 borrowed: 1065 giants: 0
+ tokens: -335823 ctokens: 178
+
+class htb 1:116 parent 1:100 leaf 116: prio 6 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 7271236 bytes 4816 pkt (dropped 0, overlimits 4800 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 17 borrowed: 4799 giants: 0
+ tokens: -980331 ctokens: 178
+
+class htb 1:117 parent 1:100 leaf 117: prio 7 rate 100Kbit ceil 1Gbit burst 1600b cburst 1375b 
+ Sent 122932652 bytes 81738 pkt (dropped 0, overlimits 81185 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 111 borrowed: 81627 giants: 0
+ tokens: 1344232 ctokens: 178
+
+class fq_codel 214:2b3 parent 214: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 0 count 0 lastcount 0 ldelay 17.2ms
+class fq_codel 2:26f parent 2: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 6us
+class fq_codel 216:1bd parent 216: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 936 count 0 lastcount 0 ldelay 24us
+class fq_codel 113:1bc parent 113: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 0 lastcount 0 ldelay 2us
+class fq_codel 113:296 parent 113: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 0 count 0 lastcount 0 ldelay 3.09ms
+class fq_codel 111:55 parent 111: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1160 count 0 lastcount 0 ldelay 3us
+class fq_codel 115:3f3 parent 115: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 758 count 0 lastcount 0 ldelay 31us
+class fq_codel 117:1fd parent 117: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 1 lastcount 1 ldelay 1us
+class fq_codel 117:296 parent 117: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 1 lastcount 1 ldelay 2us
+class fq_codel 117:37b parent 117: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 1 lastcount 1 ldelay 2us
+class fq_codel 211:2b3 parent 211: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1010 count 0 lastcount 0 ldelay 2us
+class fq_codel 211:2f6 parent 211: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 0 lastcount 0 ldelay 2us
+class fq_codel 213:2b3 parent 213: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1076 count 0 lastcount 0 ldelay 79us
+class fq_codel 217:74 parent 217: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 6us
+class fq_codel 217:d7 parent 217: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1316 count 0 lastcount 0 ldelay 4us
+class fq_codel 217:17f parent 217: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 2us
+class fq_codel 215:218 parent 215: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 0 lastcount 0 ldelay 2us
+class fq_codel 110:192 parent 110: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1230 count 0 lastcount 0 ldelay 2us
+class fq_codel 112:192 parent 112: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1294 count 0 lastcount 0 ldelay 2us
+class fq_codel 112:3f3 parent 112: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 0 lastcount 0 ldelay 2us
+class fq_codel 114:192 parent 114: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 726 count 0 lastcount 0 ldelay 740us
+class fq_codel 116:296 parent 116: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 172 count 0 lastcount 0 ldelay 5us
+class fq_codel 212:1ee parent 212: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1076 count 0 lastcount 0 ldelay 2us
+class fq_codel 212:247 parent 212: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 2us
+class fq_codel 210:23 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 2us
+class fq_codel 210:88 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 3us
+class fq_codel 210:149 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 7us
+class fq_codel 210:15f parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 3us
+class fq_codel 210:247 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 9us
+class fq_codel 210:25b parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 2us
+class fq_codel 210:293 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 25us
+class fq_codel 210:32d parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 15us
+class fq_codel 210:38a parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1448 count 0 lastcount 0 ldelay 2us
+class fq_codel 210:3a4 parent 210: 
+ (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+  deficit 1382 count 0 lastcount 0 ldelay 6us

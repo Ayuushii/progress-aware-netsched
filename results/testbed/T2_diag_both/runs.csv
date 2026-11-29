@@ -1,0 +1,6 @@
+scenario,policy,seed,bands,goodput_mbit,rcv_clamp,epoch_ms,retrans_segs,out_segs,wall_s
+E2_value,atc,0,rank_migrate,934,131072,2,1011,906697,15.718
+E2_value,atc,1,rank_migrate,934,131072,2,1556,906363,15.762
+E2_value,atc,2,rank_migrate,934,131072,2,968,908146,15.766
+E2_value,atc,3,rank_migrate,934,131072,2,1054,906070,15.869
+E2_value,atc,4,rank_migrate,934,131072,2,925,905911,15.934

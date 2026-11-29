@@ -1,0 +1,11 @@
+scenario,policy,seed,bands,goodput_mbit,rcv_clamp,epoch_ms,retrans_segs,out_segs,wall_s
+E2_value,atc,0,rank_migrate,934,131072,10,222,908832,15.453
+E2_value,atc,1,rank_migrate,934,131072,10,564,908236,15.452
+E2_value,atc,2,rank_migrate,934,131072,10,301,908829,15.562
+E2_value,atc,3,rank_migrate,934,131072,10,396,908888,15.310
+E2_value,atc,4,rank_migrate,934,131072,10,239,909870,15.711
+E2_value,fair,0,rank_migrate,934,131072,10,1,914555,15.990
+E2_value,fair,1,rank_migrate,934,131072,10,0,914253,15.921
+E2_value,fair,2,rank_migrate,934,131072,10,0,914162,16.055
+E2_value,fair,3,rank_migrate,934,131072,10,0,914159,15.915
+E2_value,fair,4,rank_migrate,934,131072,10,5,914478,15.961

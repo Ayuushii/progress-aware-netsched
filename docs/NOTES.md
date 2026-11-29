@@ -138,9 +138,47 @@ So setsockopt already re-marks everything not yet handed to the NIC. eBPF markin
   - *Migrate on promotion* uses this. A demotion re-marks the op's connection in place. A promotion moves the op's remaining bytes to a fresh pooled connection marked with the new band, so no single connection ever has its priority raised. To make the move possible, every op is now sent as 64 KB chunks, each with its own {op_id, bytes} header and its own ack from the receiver. The op is done when all its bytes are acked. Promotions wait for the next chunk boundary. The old connection finishes what it already holds, then returns to the pool. The pool is doubled, so a free connection is almost always available (≤ 13 deferred moves per run).
   - Results: migration removes the reordering (≈ 400 retransmits instead of ≈ 20k) and halves atc's waste compared with in-place re-banding. atc's collective stall is now close to the simulator's (36.6 vs 33.9). The gap that remains is the data job: under atc, about 14% of D's batches stall by about 8 ms, while the simulator never stalls D. Testbed fair matches the simulator's fair_job well (43.8 vs 41.3). So the remaining gap is specific to how atc's continuous index becomes 8 bands updated every 10 ms, not to the testbed in general.
   - Also changed: send0 now keeps pooled connections warm between ops (`tcp_slow_start_after_idle` = 0).
+- *Diagnostics before T3* (E2-value, atc with rank bands + migrate, worker B = 934 Mbps, 5 seeds; table 6 in `results/testbed/T2/tables.md`). We tested three ideas once each and picked from that single round, without further tuning:
+  - *Stragglers.* After a migration, the op's last data can still be sitting on the old, lower-band connection. We logged when each migrated op's old and new connections finished. About 60% of the collective job's stall is spent waiting on such leftover data, but only 11-14% of the data job's stall.
+  - *Receiver window clamp* (128 KB, about 2× the path's bandwidth-delay product of 46 KB). This caps how much data a connection can have in flight, so less can get stuck in a low-band router queue. It helped every policy: atc 66.3 → 59.4 accel-s with half the retransmits, and fair 43.8 → 42.4 with 1 retransmit per run instead of about 200. **Kept.**
+  - *Shorter controller epoch* (2 ms instead of 10). It did not reduce the data job's stalls (9.9% vs 9.8% of batches stalled). It caused more migrations, more straggler waiting and much more variance (atc 75.2 ± 12.4). So a stale band is not what stalls the data job. **Not kept.**
+  - *Result:* atc still trails fair on the testbed (59.4 vs 42.4; simulator: 33.9 vs 41.3). atc's collective stall beats fair's and is close to the simulator, but in about 10% of its batches the high-value data job stalls by several ms, and it never does in the simulator. Stragglers and epoch staleness explain little of that; the rest is not yet identified. T3 uses: rank bands + migrate, worker B = 934 Mbps, window clamp 128 KB, epoch 10 ms, the same for every policy.
 - *Decisions for T3 (made after T2):*
   - The testbed's fair is compared with the simulator's fair_job, because HTB shares per job.
   - edf ranks by due time, as in the simulator (PLAN.md said slack; corrected).
   - The simulator side of T3 runs at B = the measured goodput (~934 Mbps), so both sides see the same capacity.
 - *numpy/pandas were missing on the new node.* They are now installed by `setup_host.sh`. The simulator tests pass and reproduce the midterm numbers exactly.
 - *Small tooling issues:* `pkill -f` matched the ssh shell running it (now an exact-command match), and tcpdump couldn't overwrite its own file in `/tmp` (now it writes elsewhere as the user).
+
+## Phase T3: testbed vs simulator
+
+**What:** We ran the key scenarios on the real system and compared each result with the simulator under identical conditions: E0 (each job alone, then a light mix), E1a (size vs value), E2-slack and E2-value. Each runs five policies over 5 seeds, 175 testbed runs in all. Both sides use the same scaled configs (bytes × 0.1), the same compute samples, and the same capacity: the simulator at the testbed's measured 934 Mbps. Testbed fair is compared with the simulator's fair_job. Tables: `results/testbed/T3/tables.md`; simulator side: `results/tables/T3.md`.
+
+**Settings (fixed before T3, same for every policy):** rank bands + migrate on promotion, worker B = 934 Mbps, receiver window clamp 128 KB, epoch 10 ms.
+
+**Results (wasted accel-s, testbed / simulator, mean of 5 seeds):**
+
+| scenario (floor) | fair (fair_job) | static_qos | srpt | edf | atc |
+|---|---|---|---|---|---|
+| E0 coll alone (34.3) | 35.3 / 34.3 | 35.9 / 34.3 | 36.1 / 34.3 | 36.3 / 34.3 | 35.7 / 34.3 |
+| E0 both alone (13.7) | 14.1 / 13.7 | 14.3 / 13.7 | 14.4 / 13.7 | 14.3 / 13.7 | 14.3 / 13.7 |
+| E0 data alone (0) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| E0 mix (34.3) | 41.8 / 40.4 | 37.0 / 35.3 | 42.3 / 41.4 | 42.0 / 35.3 | 41.5 / 35.3 |
+| E1a (68.5) | 202.8 / 191.3 | 89.7 / 78.8 | 312.8 / 301.1 | 99.3 / 81.0 | 112.9 / 80.6 |
+| E2-slack (54.8) | 134.9 / 126.5 | 112.3 / 87.5 | 156.7 / 141.7 | 108.9 / 87.5 | 115.5 / 87.5 |
+| E2-value (13.7) | 42.4 / 41.3 | 236.6 / 212.7 | 44.5 / 42.0 | 115.9 / 206.3 | 53.8 / 33.9 |
+
+**What holds on the real system:**
+- *The control holds.* Alone, every policy wastes the same, within 2-6% of the simulator. That small gap is per-op overhead the fluid model doesn't have (the ack round trip, headers).
+- *Size-based scheduling is the wrong signal.* In E1a, srpt is worse than fair on both (313 vs 203 on the testbed), and the policies that favour the expensive collective cut waste by more than half. Same order on both sides.
+- *Static class priority backfires when the valuable traffic is data.* In E2-value, static_qos starves the high-value data job and wastes 5.6× fair on the testbed (5.1× in the simulator).
+- *Fair matches the simulator closely* everywhere (within 3-7%), so the testbed measures what the simulator models when no priorities move.
+
+**What does not hold:**
+- *atc does not beat fair in E2-value on the testbed* (53.8 vs 42.4). In the simulator it does (33.9 vs 41.3). It still avoids the catastrophe of static_qos and edf: 4.4× and 2.2× better than them. As measured in the T2 diagnostics, the data job stalls in about 10% of its batches, which never happens in the simulator, and after migrations the collective waits on data left on the old connection.
+- *The dynamic policies lose some of their advantage under contention.* Where the simulator has static_qos, edf and atc tied (E0 mix, E1a, E2-slack), the testbed ranks static_qos ≈ edf < atc. In the light E0 mix, edf and atc lose their benefit completely (42.0 and 41.5, the same as fair), while static_qos keeps most of it (37.0). Re-banding has a real cost: migrations, stragglers and retransmits (tens to about 1,000 per run, against about 1 for fair). Bands that never move pay none of it.
+- *edf in E2-value is better on the testbed than in the simulator* (115.9 vs 206.3). The simulator's strict earliest-due-first order starves the data job. The testbed's 8 bands, refreshed every 10 ms, blur that order, so the data job is starved less.
+
+**Gap from testbed to simulator** grows with contention. It is 2-6% alone, 3-7% for fair, 5-28% for static_qos, and up to 40-60% for atc (E1a, E2-value), whose bands move most.
+
+**Problems:** none in the runs themselves (175/175, no errors). From now on, long sweeps are launched detached (`setsid nohup`), so they survive an editor disconnect.
