@@ -1,0 +1,35 @@
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.426 s, wasted 23.666 accel-s (coll 0.000, data 23.666), 1990 ops, 0 mid-op band changes
+worker 1 (C_value): 100 iters, finish 15.071 s, wasted 39.383 accel-s (coll 39.383, data 0.000), 400 ops, 0 mid-op band changes
+controller: 1508 epochs, 3.2 active ops per epoch on average
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.900 s, wasted 53.996 accel-s (coll 0.000, data 53.996), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 15.058 s, wasted 39.271 accel-s (coll 39.271, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1506 epochs, 3.7 active ops per epoch on average
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.833 s, wasted 49.485 accel-s (coll 0.000, data 49.485), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 15.152 s, wasted 40.057 accel-s (coll 40.057, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1516 epochs, 3.7 active ops per epoch on average
+== E2_value atc seed 1
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.940 s, wasted 54.315 accel-s (coll 0.000, data 54.315), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.760 s, wasted 37.598 accel-s (coll 37.598, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1477 epochs, 3.8 active ops per epoch on average
+== E2_value atc seed 2
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 11.039 s, wasted 60.063 accel-s (coll 0.000, data 60.063), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.667 s, wasted 36.505 accel-s (coll 36.505, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1467 epochs, 3.9 active ops per epoch on average
+== E2_value atc seed 3
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.986 s, wasted 59.614 accel-s (coll 0.000, data 59.614), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.817 s, wasted 37.964 accel-s (coll 37.964, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1482 epochs, 3.9 active ops per epoch on average
+== E2_value atc seed 4
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.723 s, wasted 41.345 accel-s (coll 0.000, data 41.345), 1990 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.747 s, wasted 37.354 accel-s (coll 37.354, data 0.000), 400 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1475 epochs, 3.7 active ops per epoch on average

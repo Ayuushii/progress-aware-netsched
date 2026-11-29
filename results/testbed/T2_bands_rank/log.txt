@@ -1,0 +1,35 @@
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 13.455 s, wasted 217.622 accel-s (coll 0.000, data 217.622), 1990 ops, 1469 mid-op band changes
+worker 1 (C_value): 100 iters, finish 17.517 s, wasted 59.508 accel-s (coll 59.508, data 0.000), 400 ops, 1303 mid-op band changes
+controller: 1752 epochs, 3.2 active ops per epoch on average
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.629 s, wasted 36.865 accel-s (coll 0.000, data 36.865), 1990 ops, mid-op band changes: 73 demotions, 115 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 16.504 s, wasted 51.397 accel-s (coll 51.397, data 0.000), 400 ops, mid-op band changes: 525 demotions, 656 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1651 epochs, 2.9 active ops per epoch on average
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 12.817 s, wasted 176.487 accel-s (coll 0.000, data 176.487), 1990 ops, mid-op band changes: 194 demotions, 260 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 17.375 s, wasted 58.377 accel-s (coll 58.377, data 0.000), 400 ops, mid-op band changes: 466 demotions, 572 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1738 epochs, 3.0 active ops per epoch on average
+== E2_value atc seed 1
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 11.361 s, wasted 81.196 accel-s (coll 0.000, data 81.196), 1990 ops, mid-op band changes: 133 demotions, 190 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 17.418 s, wasted 59.334 accel-s (coll 59.334, data 0.000), 400 ops, mid-op band changes: 520 demotions, 648 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1742 epochs, 2.8 active ops per epoch on average
+== E2_value atc seed 2
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 11.020 s, wasted 58.454 accel-s (coll 0.000, data 58.454), 1990 ops, mid-op band changes: 175 demotions, 237 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 17.528 s, wasted 59.950 accel-s (coll 59.950, data 0.000), 400 ops, mid-op band changes: 499 demotions, 591 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1753 epochs, 2.8 active ops per epoch on average
+== E2_value atc seed 3
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 11.360 s, wasted 83.360 accel-s (coll 0.000, data 83.360), 1990 ops, mid-op band changes: 116 demotions, 156 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 16.893 s, wasted 55.053 accel-s (coll 55.053, data 0.000), 400 ops, mid-op band changes: 524 demotions, 673 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1690 epochs, 2.9 active ops per epoch on average
+== E2_value atc seed 4
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 11.316 s, wasted 79.585 accel-s (coll 0.000, data 79.585), 1990 ops, mid-op band changes: 68 demotions, 169 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 16.845 s, wasted 54.687 accel-s (coll 54.687, data 0.000), 400 ops, mid-op band changes: 492 demotions, 626 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 1685 epochs, 2.9 active ops per epoch on average

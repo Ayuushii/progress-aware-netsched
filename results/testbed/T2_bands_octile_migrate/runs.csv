@@ -1,0 +1,7 @@
+scenario,policy,seed,bands,retrans_segs,out_segs,wall_s
+E0_coll_alone,atc,0,octile_migrate,0,176299,11.038
+E2_value,atc,0,octile_migrate,231,906395,15.377
+E2_value,atc,1,octile_migrate,245,906332,15.483
+E2_value,atc,2,octile_migrate,410,907233,15.212
+E2_value,atc,3,octile_migrate,636,906698,15.275
+E2_value,atc,4,octile_migrate,253,906480,15.293

@@ -1,0 +1,6 @@
+scenario,policy,seed,bands,retrans_segs,out_segs,wall_s
+E2_value,atc,0,rank,21049,903472,18.070
+E2_value,atc,1,rank,21966,902241,18.066
+E2_value,atc,2,rank,20358,903446,18.217
+E2_value,atc,3,rank,21838,902969,17.534
+E2_value,atc,4,rank,19856,903018,17.532

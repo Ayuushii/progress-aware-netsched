@@ -1,7 +1,8 @@
 #!/bin/bash
 # Host setup for send0 and recv0. Safe to rerun.
 # Finds the experiment interface by IP, sets MTU 1500, routes the other
-# experiment subnet via the router, installs iperf3, build tools and the
+# experiment subnet via the router, turns off slow start after idle on send0,
+# installs iperf3, build tools and the
 # simulator's numpy/pandas (used to generate compute times).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -20,6 +21,8 @@ IF=$(iface_of "$MY_IP")
 
 sudo ip link set dev "$IF" mtu 1500
 sudo ip route replace "$DST" via "$GW" dev "$IF"
+# send0: keep pooled worker connections warm (no cwnd reset after idle)
+[ "$MY_IP" = "$SEND0_IP" ] && sudo sysctl -q -w net.ipv4.tcp_slow_start_after_idle=0
 
 export DEBIAN_FRONTEND=noninteractive
 sudo -E apt-get update -qq

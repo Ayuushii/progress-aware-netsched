@@ -122,5 +122,25 @@ So setsockopt already re-marks everything not yet handed to the NIC. eBPF markin
 - *Stale cut points (bug, fixed).* When no op was active, the controller kept publishing the last cut points. A new bucket was then ranked against the previous bucket's near-finished key, landed in band 7, and moved to band 0 a few ms later. The upgrade caused reordering, and the lone job retransmitted thousands of segments and wasted 72 instead of 34. Fix: with no active ops, publish "everything band 0."
 - *Cut points on top of an op's own key (fixed).* With one active op, all 7 cut points equalled that op's key, so a tiny drift between epochs flipped it from band 0 to band 7. Fix: same octile ranking, but each cut point sits halfway between the two neighbouring ops it separates, so a lone op has no cut points. After both fixes, the control above is clean (≤ 9 retransmits for every policy).
 - *Reordering from band changes (open).* In E2-value under atc, ops changed band about 3,600 times in total (C's buckets ~3.8 times each). The router dropped only ~80 packets, but send0 retransmitted 43k segments, nearly all spurious (DSACKs). TCP backs off, and both jobs slow down. Raising Linux's reordering tolerance (`tcp_reordering` 3 → 127) did not help, because RACK still treats it as loss. This affects the dynamic policies (srpt, edf, atc) and not fair or static_qos, so it has to be resolved or explicitly accepted before T3.
+- *Reordering follow-up (after T2).* We compared five ways of handling band changes for atc on E2-value (5 seeds each; table 5 in `results/testbed/T2/tables.md`):
+
+  | variant | atc wasted (C / D) | retransmits |
+  |---|---|---|
+  | re-band in place, octile or rank bands | 150-153 | ~20k |
+  | band fixed at op start | 90.9 (37.9 / 53.0) | 172 |
+  | migrate on promotion, octile | 72.5 (36.9 / 35.6) | 355 |
+  | migrate on promotion, rank bands | 67.3 ± 1.9 (36.6 / 30.7) | 480 |
+  | testbed fair | 43.8 (43.8 / 0) | 204 |
+  | simulator atc at the measured 934 Mbps | 33.9 (33.9 / 0) | |
+  | simulator fair_job at 934 Mbps | 41.3 | |
+
+  - *Demotion never reorders; only promotion does.* This is the insight behind PIAS (Bai et al., NSDI 2015), which only ever demotes flows to lower-priority queues as they send more bytes. When a flow moves down, its older packets sit in the higher-priority queue and still leave first, so order is kept. When it moves up, its new packets jump ahead of its own older packets still waiting in the lower queue. TCP reads that as loss and retransmits.
+  - *Migrate on promotion* uses this. A demotion re-marks the op's connection in place. A promotion moves the op's remaining bytes to a fresh pooled connection marked with the new band, so no single connection ever has its priority raised. To make the move possible, every op is now sent as 64 KB chunks, each with its own {op_id, bytes} header and its own ack from the receiver. The op is done when all its bytes are acked. Promotions wait for the next chunk boundary. The old connection finishes what it already holds, then returns to the pool. The pool is doubled, so a free connection is almost always available (≤ 13 deferred moves per run).
+  - Results: migration removes the reordering (≈ 400 retransmits instead of ≈ 20k) and halves atc's waste compared with in-place re-banding. atc's collective stall is now close to the simulator's (36.6 vs 33.9). The gap that remains is the data job: under atc, about 14% of D's batches stall by about 8 ms, while the simulator never stalls D. Testbed fair matches the simulator's fair_job well (43.8 vs 41.3). So the remaining gap is specific to how atc's continuous index becomes 8 bands updated every 10 ms, not to the testbed in general.
+  - Also changed: send0 now keeps pooled connections warm between ops (`tcp_slow_start_after_idle` = 0).
+- *Decisions for T3 (made after T2):*
+  - The testbed's fair is compared with the simulator's fair_job, because HTB shares per job.
+  - edf ranks by due time, as in the simulator (PLAN.md said slack; corrected).
+  - The simulator side of T3 runs at B = the measured goodput (~934 Mbps), so both sides see the same capacity.
 - *numpy/pandas were missing on the new node.* They are now installed by `setup_host.sh`. The simulator tests pass and reproduce the midterm numbers exactly.
 - *Small tooling issues:* `pkill -f` matched the ssh shell running it (now an exact-command match), and tcpdump couldn't overwrite its own file in `/tmp` (now it writes elsewhere as the user).

@@ -53,3 +53,23 @@ atc: C's 400 bucket ops changed band 1,516 times mid-op and D's 1,990 ops 2,117 
 | retransmission, original sent with the other TOS | 571 | 571 | 510 |
 
 TOS is applied when each packet is transmitted: queued data and retransmissions take the new TOS. The router dropped nothing here, so the 571 retransmissions were also caused by reordering between the two band queues.
+
+## 5. Band changes and reordering: atc variants (E2-value, seeds 0-4)
+
+`net.ipv4.tcp_slow_start_after_idle` = 0 on send0. Ops are sent as 64 KB chunks, each framed {op_id, bytes} and acked; the op completes when all its chunks are acked. Mean ± std over seeds 0-4. Band changes are per run, both jobs combined: promotions are in-place re-marks, or moves to a new connection under *_migrate. Raw: `../T2_bands_<mode>/` (`log.txt` holds each worker's band-change counts).
+
+| variant | wasted | C (coll) | D (data) | retransmits | demotions | promotions |
+|---|---|---|---|---|---|---|
+| testbed fair | 43.8 ± 1.0 | 43.8 | 0.0 | 204 | 0 | 0 |
+| (a) atc, octile, re-band in place | 150.5 ± 71.0 | 54.1 | 96.4 | 19,706 | 667 | 883 |
+| (b) atc, rank bands, re-band in place | 153.3 ± 46.4 | 57.5 | 95.8 | 21,013 | 637 | 824 |
+| (c) atc, octile, band fixed at op start | 90.9 ± 7.6 | 37.9 | 53.0 | 172 | 0 | 0 |
+| (d) atc, octile, migrate on promotion | 72.5 ± 7.4 | 36.9 | 35.6 | 355 | 229 | 359 |
+| (e) atc, rank bands, migrate on promotion | 67.3 ± 1.9 | 36.6 | 30.7 | 480 | 279 | 368 |
+| simulator fair_job, B = 934 Mbps | 41.3 ± 0.3 | 41.3 | 0.0 | | | |
+| simulator atc, B = 934 Mbps | 33.9 ± 0.4 | 33.9 | 0.0 | | | |
+| simulator atc, B = 1000 Mbps | 30.1 ± 0.4 | 30.1 | 0.0 | | | |
+
+Under (e), D stalls in 52-63 of its 398 fetched batches per seed, mean 7.7-9.4 ms, max 19-26 ms. In the simulator, D never stalls under atc.
+
+Earlier single-run comparison (seed 0, before chunk framing, with whole ops on one connection; same order): octile 321.3 (31,068 retransmits), rank 277.1 (39,714), fixed 63.0 (65).

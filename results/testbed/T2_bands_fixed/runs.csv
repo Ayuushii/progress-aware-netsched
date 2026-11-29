@@ -1,0 +1,6 @@
+scenario,policy,seed,bands,retrans_segs,out_segs,wall_s
+E2_value,atc,0,fixed,119,907241,15.825
+E2_value,atc,1,fixed,140,907770,15.358
+E2_value,atc,2,fixed,253,907579,15.342
+E2_value,atc,3,fixed,146,908274,15.483
+E2_value,atc,4,fixed,200,908364,15.401

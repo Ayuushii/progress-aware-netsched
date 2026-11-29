@@ -1,7 +1,8 @@
-/* Band controller on send0. Usage: controller <njobs> <B bytes/s>
+/* Band controller on send0. Usage: controller <njobs> <B bytes/s> [octile|rank]
  * Creates the shared-memory table, starts all workers together once njobs have
  * connected, then every 10 ms reads all active ops' rank keys and publishes
- * p_bar (mean remaining service) and 7 octile cut points. Across hosts this
+ * p_bar (mean remaining service) and 7 cut points: octiles (default), or rank
+ * bands (band = rank, capped at 7, so bands move only when order changes). Across hosts this
  * would be a network controller; shared memory works because all workers run
  * on one host. Runs until SIGTERM/SIGINT. */
 #define _GNU_SOURCE
@@ -28,13 +29,22 @@ static int desc(const void *a, const void *b) {
   return (x < y) - (x > y);
 }
 
+static int rank_mode;
+
+/* Band of the op at rank r of n: octiles, or (rank mode) the rank itself capped at 7. */
+static int band_of_rank(int r, int n) {
+  if (rank_mode) return r < NBANDS - 1 ? r : NBANDS - 1;
+  return r * NBANDS / n;
+}
+
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    fprintf(stderr, "usage: %s <njobs> <B bytes/s>\n", argv[0]);
+  if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "octile") && strcmp(argv[3], "rank"))) {
+    fprintf(stderr, "usage: %s <njobs> <B bytes/s> [octile|rank]\n", argv[0]);
     return 1;
   }
   int njobs = atoi(argv[1]);
   double B = atof(argv[2]);
+  rank_mode = argc == 4 && !strcmp(argv[3], "rank");
   struct sigaction sa = {.sa_handler = on_signal};
   sigaction(SIGTERM, &sa, NULL);
   sigaction(SIGINT, &sa, NULL);
@@ -76,11 +86,11 @@ int main(int argc, char **argv) {
     qsort(keys, n, sizeof *keys, desc);
     __atomic_add_fetch(&s->seq, 1, __ATOMIC_ACQ_REL);
     if (n) s->p_bar = rem / n / B;
-    /* Octile bands: the op at rank r (0 = highest key) gets band r*8/n. Cut point b sits halfway
-     * between the last op in bands <= b and the first op above b; -inf if there is none, so a
-     * lone op (or no op) gets band 0. */
+    /* The op at rank r (0 = highest key) gets band_of_rank(r, n). Cut point b sits halfway between
+     * the last op in bands <= b and the first op above b; -inf if there is none, so a lone op (or
+     * no op) gets band 0. */
     for (int b = 0, r = 1; b < NBANDS - 1; b++) {
-      while (r < n && r * NBANDS / n <= b) r++;
+      while (r < n && band_of_rank(r, n) <= b) r++;
       s->thr[b] = r < n ? (keys[r - 1] + keys[r]) / 2 : -INFINITY;
     }
     __atomic_add_fetch(&s->seq, 1, __ATOMIC_RELEASE);

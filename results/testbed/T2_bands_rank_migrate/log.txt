@@ -1,0 +1,30 @@
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.504 s, wasted 28.538 accel-s (coll 0.000, data 28.538), 1990 ops, mid-op band changes: 48 demotions, 0 in-place promotions, 69 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.758 s, wasted 37.212 accel-s (coll 37.212, data 0.000), 400 ops, mid-op band changes: 229 demotions, 0 in-place promotions, 289 migrations (1 deferred, no free connection)
+controller: 1476 epochs, 3.8 active ops per epoch on average
+== E2_value atc seed 0
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.571 s, wasted 32.807 accel-s (coll 0.000, data 32.807), 1990 ops, mid-op band changes: 89 demotions, 0 in-place promotions, 106 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.581 s, wasted 35.639 accel-s (coll 35.639, data 0.000), 400 ops, mid-op band changes: 193 demotions, 0 in-place promotions, 247 migrations (0 deferred, no free connection)
+controller: 1459 epochs, 3.9 active ops per epoch on average
+== E2_value atc seed 1
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.595 s, wasted 32.443 accel-s (coll 0.000, data 32.443), 1990 ops, mid-op band changes: 28 demotions, 0 in-place promotions, 67 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.524 s, wasted 36.005 accel-s (coll 36.005, data 0.000), 400 ops, mid-op band changes: 223 demotions, 0 in-place promotions, 275 migrations (1 deferred, no free connection)
+controller: 1453 epochs, 4.1 active ops per epoch on average
+== E2_value atc seed 2
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.587 s, wasted 31.197 accel-s (coll 0.000, data 31.197), 1990 ops, mid-op band changes: 57 demotions, 0 in-place promotions, 99 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.773 s, wasted 37.536 accel-s (coll 37.536, data 0.000), 400 ops, mid-op band changes: 212 demotions, 0 in-place promotions, 252 migrations (6 deferred, no free connection)
+controller: 1478 epochs, 3.9 active ops per epoch on average
+== E2_value atc seed 3
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.484 s, wasted 27.415 accel-s (coll 0.000, data 27.415), 1990 ops, mid-op band changes: 75 demotions, 0 in-place promotions, 89 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.660 s, wasted 36.945 accel-s (coll 36.945, data 0.000), 400 ops, mid-op band changes: 204 demotions, 0 in-place promotions, 287 migrations (6 deferred, no free connection)
+controller: 1467 epochs, 3.9 active ops per epoch on average
+== E2_value atc seed 4
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+worker 2 (D_value): 400 iters, finish 10.540 s, wasted 29.642 accel-s (coll 0.000, data 29.642), 1990 ops, mid-op band changes: 74 demotions, 0 in-place promotions, 92 migrations (0 deferred, no free connection)
+worker 1 (C_value): 100 iters, finish 14.633 s, wasted 36.813 accel-s (coll 36.813, data 0.000), 400 ops, mid-op band changes: 238 demotions, 0 in-place promotions, 328 migrations (2 deferred, no free connection)
+controller: 1464 epochs, 3.9 active ops per epoch on average

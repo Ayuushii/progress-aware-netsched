@@ -20,8 +20,8 @@ double rank_key(int policy, const struct opview *v, double p_bar, double k) {
   switch (policy) {
   case P_SRPT:
     return -v->p_i;
-  case P_EDF:
-    return -(v->due - v->t - v->p_i);
+  case P_EDF: /* earliest due time first, as in the simulator */
+    return -v->due;
   default: { /* ATC: log of A/p_e * exp(-slack / (k p_bar)) */
     double slack = fmax(0.0, v->due - v->t - v->p_i);
     double idx = log(v->A / fmax(v->p_e, 1e-12));

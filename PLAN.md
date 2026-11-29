@@ -101,7 +101,7 @@ Validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` ou
 - `fair`: every op in band 7.
 - `static_qos`: collective 0, metadata 1, read 2.
 - `srpt`: log-scale bands by remaining bytes.
-- `edf`: bands by slack `d_i - t - p_i`.
+- `edf`: bands by due time `d_i` (earliest first, the same order as the simulator's edf).
 - `atc`: the ATC index from the proposal, mapped to bands by the controller's thresholds.
 
 `controller.c` (send0):
@@ -121,7 +121,8 @@ Sanity checks before experiments:
 ### Phase T3: testbed experiments vs simulator
 
 - The testbed bottleneck is 1 Gbps. Scale all bytes by 0.1 relative to the simulator configs; keep T_c, A, Q and P.
-- Also run the simulator with `B = 1 Gbps` and the same scaled configs, for an apples-to-apples comparison.
+- Also run the simulator with the same scaled configs at `B` = the testbed's measured goodput (~934 Mbps, T1 v1), so both see the same capacity.
+- Testbed `fair` shares per job (HTB per-job classes), so it is compared with the simulator's `fair_job`.
 - Scenarios: E0 (alone + mix), E1a, E2-slack, E2-value. Policies: fair, static_qos, srpt, edf, atc. 5 seeds each.
 - Table per scenario:
   - Testbed wasted accel-s (mean ± std) next to the simulator value for the same policy.

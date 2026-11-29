@@ -3,7 +3,9 @@
  * Compute is timers; gradient buckets and DataLoader ops are real TCP transfers
  * to the receiver over a pool of persistent connections. Each op's band is
  * recomputed before every 64 KB chunk and every 10 ms epoch, and marked with
- * setsockopt(IP_TOS). Writes events_<job>.csv and jobs_<job>.csv to out. */
+ * setsockopt(IP_TOS); with bands=fixed it keeps the band it got at op start, and with
+ * bands=*_migrate a promotion moves the op's remaining chunks to a free connection.
+ * Writes events_<job>.csv and jobs_<job>.csv to out. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -39,13 +41,23 @@ struct event {
   int kind, iter, n_total, n_done;
   double unreleased, due, done_at, stall;
 };
+#define RING 128
+
+/* An op is sent as 64 KB chunks, each framed as its own {op_id, bytes} piece and acked by the
+ * receiver; the op completes when all its bytes are acked. conn is the connection that carries
+ * the op's next chunks (-1 if none); band is that connection's band, want the latest computed band. */
 struct op {
-  int used, kind, ev, conn, band;
-  uint64_t id, size, written, boundary;
+  int used, kind, ev, conn, band, want;
+  uint64_t id, size, sent, acked;
   double lead, rem;
 };
+/* op: the op whose chunks this connection is writing (-1 if none). owner: the op its unacked
+ * chunks belong to (-1 = free); a connection carries one op's data at a time. ring: payload
+ * sizes of unacked chunks. cw/ct: bytes written / total of the current chunk (header + payload). */
 struct conn {
-  int fd, op, ack_got, want_out;
+  int fd, op, owner, ack_got, want_out;
+  uint32_t head, n, ring[RING];
+  uint64_t cw, ct;
   uint8_t ack[ACK_BYTES];
   struct hdr hdr;
 };
@@ -58,9 +70,9 @@ struct timer {
 static struct {
   double job, A, T_c, N_iter, sigma, f_bwd, buckets, bucket_bytes, R, read_bytes, meta_bytes, Q, P,
       q0, T_pre, seed, B, k, port, conns, notsent_lowat;
-  char name[64], scenario[64], dst[64], comp_file[256], out[256];
+  char name[64], scenario[64], dst[64], comp_file[256], out[256], bands[16];
 } cfg = {.f_bwd = 0.6, .meta_bytes = 4096, .Q = 4, .P = 2, .q0 = -1, .T_pre = 0.005, .k = 2,
-         .notsent_lowat = 131072};
+         .notsent_lowat = 131072, .bands = "octile"};
 
 static const struct key {
   const char *name;
@@ -73,10 +85,10 @@ static const struct key {
     NUM(job), NUM(A), NUM(T_c), NUM(N_iter), NUM(sigma), NUM(f_bwd), NUM(buckets),
     NUM(bucket_bytes), NUM(R), NUM(read_bytes), NUM(meta_bytes), NUM(Q), NUM(P), NUM(q0),
     NUM(T_pre), NUM(seed), NUM(B), NUM(k), NUM(port), NUM(conns), NUM(notsent_lowat),
-    STR(name), STR(scenario), STR(dst), STR(comp_file), STR(out),
+    STR(name), STR(scenario), STR(dst), STR(comp_file), STR(out), STR(bands),
 };
 
-static int policy, job, n_iter, has_data;
+static int policy, job, n_iter, has_data, fixed_bands, migrate;
 static const char *policy_name;
 static double *comp;
 static struct event *evs;
@@ -87,7 +99,8 @@ static int n_conns;
 static int pending[MAXOPS], n_pending;
 static struct timer *heap;
 static int n_heap;
-static uint64_t tseq, next_id = 1, start_ns, band_changes;
+static uint64_t tseq, next_id = 1, start_ns;
+static uint64_t n_demote, n_promote, n_migrate, n_deferred; /* mid-op band changes */
 static struct shm *shm;
 static int ep, tfd;
 
@@ -186,12 +199,18 @@ static void arm(double t) {
 
 /* ---- bands ---- */
 
-static double op_remaining(const struct op *o) {
-  if (o->conn < 0) return (double)o->size;
-  int outq = 0;
-  ioctl(conns[o->conn].fd, SIOCOUTQ, &outq);
-  double r = (double)(o->size + HDR_BYTES - o->written) + outq;
-  return r > o->size ? (double)o->size : r;
+/* Bytes not yet in a chunk, plus what its connections have not yet had acked by TCP. */
+static double op_remaining(int i) {
+  const struct op *o = &ops[i];
+  double r = (double)(o->size - o->sent);
+  for (int ci = 0; ci < n_conns; ci++)
+    if (conns[ci].owner == i) {
+      int outq = 0;
+      ioctl(conns[ci].fd, SIOCOUTQ, &outq);
+      r += outq + (double)(conns[ci].ct - conns[ci].cw);
+    }
+  double left = (double)(o->size - o->acked);
+  return r < left ? r : left;
 }
 
 /* Batch due times follow Job.refresh_dues in sim/model.py. */
@@ -219,7 +238,14 @@ static void read_thresholds(double *thr, double *p_bar) {
   } while ((s1 & 1) || s1 != s2);
 }
 
-/* Recompute op i's band; publish its key for the controller; re-mark the socket if the band changed.
+static void set_tos(int ci, int band) {
+  int tos = ((job << 3) | band) << 2;
+  if (setsockopt(conns[ci].fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos) < 0) die("IP_TOS");
+}
+
+/* Recompute op i's band and publish its key for the controller. A demotion (or, without
+ * migration, any change) re-marks the op's connection in place; with migration a promotion is
+ * left in want and carried out by try_migrate at a chunk boundary, so it never reorders.
  * refresh: re-read the remaining bytes of all ops of the same event first. */
 static void reband(int i, int refresh) {
   struct op *o = &ops[i];
@@ -228,7 +254,7 @@ static void reband(int i, int refresh) {
     double t = now(), W = evs[o->ev].unreleased, thr[NBANDS - 1], p_bar;
     for (int j = 0; j < MAXOPS; j++)
       if (ops[j].used && ops[j].ev == o->ev) {
-        if (refresh) ops[j].rem = op_remaining(&ops[j]);
+        if (refresh) ops[j].rem = op_remaining(j);
         W += ops[j].rem;
       }
     struct opview v = {o->kind, cfg.A, W / cfg.B, event_due(&evs[o->ev], t) - o->lead,
@@ -243,23 +269,75 @@ static void reband(int i, int refresh) {
   } else {
     band = fixed_band(policy, o->kind);
   }
-  if (o->conn >= 0 && band != o->band) {
-    int tos = ((job << 3) | band) << 2;
-    if (setsockopt(conns[o->conn].fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos) < 0) die("IP_TOS");
-    band_changes += o->band >= 0;
-    o->band = band;
+  o->want = band;
+  if (o->conn < 0 || o->band < 0 || band == o->band || fixed_bands || (migrate && band < o->band)) return;
+  set_tos(o->conn, band);
+  if (band > o->band) n_demote++; else n_promote++;
+  o->band = band;
+}
+
+/* ---- transfers ---- */
+
+static void send_more(int ci);
+static void assign(int i, int ci);
+static void set_out(int ci, int on);
+
+static int free_conn(void) {
+  for (int ci = 0; ci < n_conns; ci++)
+    if (conns[ci].owner < 0) return ci;
+  return -1;
+}
+
+static void release_conn(int ci) {
+  conns[ci].owner = conns[ci].op = -1;
+  if (n_pending) {
+    int j = pending[0];
+    memmove(pending, pending + 1, --n_pending * sizeof *pending);
+    assign(j, ci);
   }
+}
+
+/* Promotion with migration: if none of the current chunk has been written yet, take that chunk
+ * back and continue the op on a free connection marked with the new band. The old connection
+ * delivers what it already holds and is freed once those chunks are acked. Returns 1 if moved. */
+static int try_migrate(int i) {
+  struct op *o = &ops[i];
+  if (!migrate || o->conn < 0 || o->want >= o->band) return 0;
+  struct conn *old = &conns[o->conn];
+  if (old->cw) return 0;
+  int nc = free_conn();
+  if (nc < 0) {
+    n_deferred++;
+    return 0;
+  }
+  int oc = o->conn;
+  if (old->ct) {
+    old->n--;
+    o->sent -= old->ct - HDR_BYTES;
+    old->ct = 0;
+  }
+  old->op = -1;
+  set_out(oc, 0);
+  conns[nc].owner = conns[nc].op = i;
+  o->conn = nc;
+  o->band = o->want;
+  set_tos(nc, o->band);
+  n_migrate++;
+  if (!old->n) release_conn(oc);
+  send_more(nc);
+  return 1;
 }
 
 static void reband_all(void) {
   if (policy_ranked(policy))
     for (int i = 0; i < MAXOPS; i++)
-      if (ops[i].used) ops[i].rem = op_remaining(&ops[i]);
+      if (ops[i].used) ops[i].rem = op_remaining(i);
   for (int i = 0; i < MAXOPS; i++)
-    if (ops[i].used) reband(i, 0);
+    if (ops[i].used) {
+      reband(i, 0);
+      try_migrate(i);
+    }
 }
-
-/* ---- transfers ---- */
 
 static void set_out(int ci, int on) {
   struct conn *cn = &conns[ci];
@@ -269,24 +347,35 @@ static void set_out(int ci, int on) {
   cn->want_out = on;
 }
 
+/* Write the op's chunks on connection ci until the socket is full. The band is recomputed
+ * before every chunk after the first; a promotion may move the op to another connection here. */
 static void send_more(int ci) {
   static char zeros[CHUNK];
   struct conn *cn = &conns[ci];
-  struct op *o = &ops[cn->op];
-  uint64_t total = HDR_BYTES + o->size;
-  while (o->written < total) {
-    if (o->written >= o->boundary) {
-      reband(cn->op, 1);
-      o->boundary += CHUNK;
+  int i = cn->op;
+  struct op *o = &ops[i];
+  for (;;) {
+    if (cn->cw == cn->ct) {
+      cn->cw = cn->ct = 0;
+      if (o->sent == o->size) {
+        cn->op = o->conn = -1;
+        break;
+      }
+      if (cn->n == RING) break; /* resumes when an ack frees a slot */
+      if (o->sent) {
+        reband(i, 1);
+        if (try_migrate(i)) return;
+      }
+      uint64_t len = o->size - o->sent < CHUNK ? o->size - o->sent : CHUNK;
+      cn->hdr = (struct hdr){o->id, len};
+      cn->ct = HDR_BYTES + len;
+      cn->ring[(cn->head + cn->n++) % RING] = (uint32_t)len;
+      o->sent += len;
     }
     struct iovec iov[2];
     int n = 0;
-    if (o->written < HDR_BYTES)
-      iov[n++] = (struct iovec){(char *)&cn->hdr + o->written, HDR_BYTES - o->written};
-    uint64_t off = o->written > HDR_BYTES ? o->written - HDR_BYTES : 0;
-    uint64_t len = CHUNK - off % CHUNK;
-    if (len > o->size - off) len = o->size - off;
-    if (len) iov[n++] = (struct iovec){zeros, len};
+    if (cn->cw < HDR_BYTES) iov[n++] = (struct iovec){(char *)&cn->hdr + cn->cw, HDR_BYTES - cn->cw};
+    iov[n++] = (struct iovec){zeros, cn->ct - (cn->cw > HDR_BYTES ? cn->cw : HDR_BYTES)};
     ssize_t w = writev(cn->fd, iov, n);
     if (w < 0) {
       if (errno == EAGAIN) {
@@ -295,22 +384,19 @@ static void send_more(int ci) {
       }
       die("writev");
     }
-    o->written += w;
+    cn->cw += w;
   }
   set_out(ci, 0);
 }
 
 static void assign(int i, int ci) {
   struct op *o = &ops[i];
-  struct conn *cn = &conns[ci];
-  cn->op = i;
-  cn->ack_got = 0;
-  cn->hdr = (struct hdr){o->id, o->size};
+  conns[ci].owner = conns[ci].op = i;
   o->conn = ci;
-  o->written = 0;
-  o->boundary = HDR_BYTES + CHUNK;
   o->band = -1;
   reband(i, 1);
+  o->band = o->want;
+  set_tos(ci, o->band);
   send_more(ci);
 }
 
@@ -321,9 +407,8 @@ static void release_op(int e, int kind, double size, double lead) {
   ops[i] = (struct op){.used = 1, .kind = kind, .ev = e, .conn = -1, .band = -1,
                        .id = next_id++, .size = (uint64_t)size, .lead = lead, .rem = size};
   evs[e].unreleased -= size;
-  int ci = 0;
-  while (ci < n_conns && conns[ci].op >= 0) ci++;
-  if (ci < n_conns) {
+  int ci = free_conn();
+  if (ci >= 0) {
     assign(i, ci);
   } else {
     pending[n_pending++] = i;
@@ -427,11 +512,9 @@ static void sync_done(void) {
   next_iter();
 }
 
-static void op_complete(int ci) {
-  struct conn *cn = &conns[ci];
-  int i = cn->op, e = ops[i].ev, kind = ops[i].kind;
+static void op_complete(int i) {
+  int e = ops[i].ev, kind = ops[i].kind;
   double t = now();
-  cn->op = -1;
   __atomic_store_n(&shm->slot[job - 1][i].active, 0, __ATOMIC_RELEASE);
   ops[i].used = 0;
   if (kind == K_META)
@@ -445,13 +528,9 @@ static void op_complete(int ci) {
     else
       push(t + cfg.T_pre, T_BATCH_READY, ev->iter, 0);
   }
-  if (cn->op < 0 && n_pending) {
-    int j = pending[0];
-    memmove(pending, pending + 1, --n_pending * sizeof *pending);
-    assign(j, ci);
-  }
 }
 
+/* Each ack covers the oldest unacked chunk on this connection. */
 static void on_readable(int ci) {
   struct conn *cn = &conns[ci];
   for (;;) {
@@ -459,12 +538,19 @@ static void on_readable(int ci) {
     if (r < 0 && errno == EAGAIN) return;
     if (r <= 0) die("read ack");
     if ((cn->ack_got += r) < ACK_BYTES) continue;
+    cn->ack_got = 0;
     uint64_t id;
     memcpy(&id, cn->ack, sizeof id);
-    if (cn->op < 0 || ops[cn->op].id != id) die("unexpected ack %llu", (unsigned long long)id);
-    cn->ack_got = 0;
-    op_complete(ci);
-    return;
+    int i = cn->owner;
+    if (i < 0 || !cn->n || ops[i].id != id) die("unexpected ack %llu", (unsigned long long)id);
+    ops[i].acked += cn->ring[cn->head];
+    cn->head = (cn->head + 1) % RING;
+    cn->n--;
+    if (ops[i].acked == ops[i].size) op_complete(i);
+    if (cn->op >= 0)
+      send_more(ci);
+    else if (!cn->n && cn->owner == i)
+      release_conn(ci);
   }
 }
 
@@ -502,7 +588,9 @@ static void open_conns(void) {
   int one = 1, lowat = (int)cfg.notsent_lowat;
   struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((int)cfg.port)};
   if (inet_pton(AF_INET, cfg.dst, &a.sin_addr) != 1) die("bad dst %s", cfg.dst);
-  n_conns = cfg.conns > 0 ? (int)cfg.conns : (int)cfg.buckets + (has_data ? (int)cfg.P * (cfg.R > 1 ? (int)cfg.R : 1) : 0);
+  /* one connection per op that can be active at once; twice that with migration */
+  n_conns = cfg.conns > 0 ? (int)cfg.conns
+                          : ((int)cfg.buckets + (has_data ? (int)cfg.P * (cfg.R > 1 ? (int)cfg.R : 1) : 0)) * (migrate ? 2 : 1);
   conns = calloc(n_conns, sizeof *conns);
   for (int ci = 0; ci < n_conns; ci++) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -510,7 +598,7 @@ static void open_conns(void) {
     if (lowat > 0) setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) die("connect %s:%d", cfg.dst, (int)cfg.port);
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    conns[ci] = (struct conn){.fd = fd, .op = -1};
+    conns[ci] = (struct conn){.fd = fd, .op = -1, .owner = -1};
     struct epoll_event e = {.events = EPOLLIN, .data.u32 = ci};
     if (epoll_ctl(ep, EPOLL_CTL_ADD, fd, &e) < 0) die("epoll_ctl add");
   }
@@ -548,6 +636,8 @@ int main(int argc, char **argv) {
   job = (int)cfg.job;
   n_iter = (int)cfg.N_iter;
   has_data = cfg.R > 0;
+  fixed_bands = !strcmp(cfg.bands, "fixed");
+  migrate = strstr(cfg.bands, "migrate") != NULL;
   if (job < 1 || job > MAXJOBS || n_iter < 1 || cfg.B <= 0) die("config needs job 1..7, N_iter, B");
   load_comp();
   prctl(PR_SET_TIMERSLACK, 1UL);
@@ -607,7 +697,9 @@ int main(int argc, char **argv) {
   for (int ci = 0; ci < n_conns; ci++) close(conns[ci].fd);
   write_csvs();
   fprintf(stderr, "worker %d (%s): %d iters, finish %.3f s, wasted %.3f accel-s (coll %.3f, data %.3f), "
-          "%llu ops, %llu mid-op band changes\n", job, cfg.name, c, finish, cfg.A * (coll_stall + data_stall),
-          cfg.A * coll_stall, cfg.A * data_stall, (unsigned long long)(next_id - 1), (unsigned long long)band_changes);
+          "%llu ops, mid-op band changes: %llu demotions, %llu in-place promotions, %llu migrations "
+          "(%llu deferred, no free connection)\n", job, cfg.name, c, finish, cfg.A * (coll_stall + data_stall),
+          cfg.A * coll_stall, cfg.A * data_stall, (unsigned long long)(next_id - 1), (unsigned long long)n_demote,
+          (unsigned long long)n_promote, (unsigned long long)n_migrate, (unsigned long long)n_deferred);
   return 0;
 }

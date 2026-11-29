@@ -1,0 +1,11 @@
+scenario,policy,seed,bands,retrans_segs,out_segs,wall_s
+E2_value,atc,0,octile,28081,903025,18.013
+E2_value,atc,1,octile,19104,902799,17.388
+E2_value,atc,2,octile,18067,902785,17.153
+E2_value,atc,3,octile,17968,903578,17.586
+E2_value,atc,4,octile,15308,903259,17.090
+E2_value,fair,0,octile,322,906560,16.292
+E2_value,fair,1,octile,169,906845,16.178
+E2_value,fair,2,octile,251,907830,16.121
+E2_value,fair,3,octile,91,907131,16.030
+E2_value,fair,4,octile,185,906674,16.341
