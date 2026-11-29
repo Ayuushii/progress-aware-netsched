@@ -1,0 +1,3 @@
+scenario,policy,seed,job,name,A,T_c,n_iter,iters_done,finish,coll_stall,data_stall,wasted_coll,wasted_data,wasted
+E2_value,atc,0,1,C_value,8,0.1,100,100,17.995560673,7.918931929,0.000000000,63.351455432,0.000000000,63.351455432
+E2_value,atc,0,2,D_value,64,0.025,400,400,15.349936937,0.000000000,5.291561619,0.000000000,338.659943616,338.659943616

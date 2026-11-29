@@ -1,0 +1,11 @@
+scenario,policy,seed,retrans_segs,out_segs,wall_s
+E0_coll_alone,fair,0,1,174770,11.009
+E0_coll_alone,static_qos,0,1,174908,11.016
+E0_coll_alone,srpt,0,9,174357,11.018
+E0_coll_alone,edf,0,3,174547,11.023
+E0_coll_alone,atc,0,2,174435,11.002
+E2_value,fair,0,192,900157,16.099
+E2_value,static_qos,0,320,899662,14.246
+E2_value,srpt,0,17242,899169,20.667
+E2_value,edf,0,39274,899550,18.077
+E2_value,atc,0,43466,899139,17.599

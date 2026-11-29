@@ -140,7 +140,7 @@ Sanity checks before experiments:
   - Packet capture (`tcpdump -v` on the router) shows the expected DSCP.
   - `tc -s class show` matches the setsockopt mode.
 - Experiment: rerun E2-value and E1a with `--mark=bpf`. Compare wasted accel-s, retransmits, and the cost of a band update (setsockopt vs map update, measured in the worker).
-- Note: retransmitted packets get the op's current band under eBPF, but not under setsockopt.
+- Note (measured in T2, `results/testbed/T2/tos_probe/`): setsockopt(IP_TOS) takes effect when each packet is transmitted, so data already queued in the socket and retransmissions both get the op's current band. Under both modes, only packets already handed to the qdisc/NIC keep the old band. eBPF marking therefore does not differ here; compare the two modes on band-update cost and results.
 
 ### Phase S: simulator regime sweep (any time, Python)
 

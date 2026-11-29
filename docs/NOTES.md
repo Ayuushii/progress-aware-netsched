@@ -71,3 +71,56 @@ That is "minimum rate per job, priority by band for the excess."
 - Job 2's single flow in v3 had 83 retransmits. TCP keeps probing above its 100 Mbit share, and fq_codel drops the excess. This is normal for a rate-capped flow, and it is why T3 reports retransmits.
 - A few hundred bytes landed in the default class during v2 and v3. These are iperf3's control connection, which it does not mark. Harmless.
 - Small script fix: `ethtool -k` prints `large-receive-offload`, but `ethtool -K` needs the short name `lro`. Fixed before the first run.
+
+## Phase T2: the C runtime
+
+**What:** This phase built the host side of the system, the part that decides bands. The programs are in `tb/`. Results are in `results/testbed/T2/tables.md`.
+- `receiver` (recv0) is a sink.
+- `worker` (send0, one per job) emulates a training job.
+- `bands.c` holds the policies.
+- `controller` (send0) turns ranking keys into bands.
+- `run_tb.sh` runs a scenario end to end.
+
+**How the pieces fit:**
+- Each worker replays the simulator's job model with timers: compute iterations, gradient buckets released during the backward pass, and a DataLoader that fetches metadata, then reads, then waits T_pre of preprocessing.
+- Every network operation is a real TCP transfer to recv0 over a pool of persistent connections. An op sends a 16-byte header and its payload, and it completes when recv0 returns an 8-byte ack.
+- Before every 64 KB chunk, and every 10 ms, the worker recomputes the op's band. If the band changed, it re-marks the socket with `setsockopt(IP_TOS)`. The router's HTB tree from T1 does the rest.
+- The worker logs each compute-gating event (due, completion, stall, A) and computes wasted accelerator-seconds exactly as the simulator does.
+
+**One gradient bucket, end to end:**
+1. Job C's last bucket (2 MB) is released at the end of the backward pass and takes a free connection.
+2. Under ATC the worker computes its index from the event's remaining work (2 MB / 125 MB/s = 16 ms), A = 8 and slack ≈ 0. It publishes the index to shared memory and compares it with the controller's latest cut points, which gives, say, band 0.
+3. TOS = (job 1 × 8 + band 0) × 4 = 32. The kernel stamps this on each packet, and the router's filter puts it in class `1:110`.
+4. recv0 acks the last byte. When all 4 bucket acks are in, the sync event completes, and any time the job spent waiting since compute finished counts as stall.
+
+**Concepts:**
+- *Quantile bands.* The controller ranks all active ops by a key (ATC index, or −remaining bytes for srpt, or −slack for edf) and splits them into 8 equal-count groups: the op at rank r of n gets band ⌊8r/n⌋. HTB only cares about order, so this turns any key into "who goes first."
+- *Transmit-time marking.* Linux writes the TOS byte into the IP header when each packet is actually sent. So changing the socket's TOS also re-marks data already waiting in the socket, and retransmissions too (measured below).
+- *Reordering and spurious retransmissions.* TCP assumes packets of one flow arrive in order. If some arrive late, it suspects loss and retransmits. The receiver then reports a duplicate with a DSACK, proving the retransmission was unnecessary. When an op moves to a higher band mid-flow, its new packets sit in an emptier, higher-priority queue and overtake its older packets in the lower one.
+
+**Design decisions:**
+- *Same compute samples as the simulator.* `tb/comp_times.py` calls the simulator's own job builder with the same seed, and the worker reads the resulting times. Testbed and simulator runs differ only in the network. Checked: identical values for E2-value seed 3.
+- *One band mapping for srpt, edf and atc.* All three ranked policies use the same controller quantiles and differ only in their key, so the comparison is between keys, not band mappings. static_qos (collective 0, metadata 1, read 2) and fair (all band 7) stay fixed.
+- *Re-band every 10 ms as well as per chunk.* An op starving in a low band never reaches its next chunk boundary, so per-chunk re-banding alone would leave it stuck in that band.
+- *`TCP_NOTSENT_LOWAT` = 128 KB.* Only a little unsent data waits in each socket, so the worker's notion of "what's left" stays close to what is actually on the wire.
+- *Remaining bytes* = unwritten bytes + bytes still in the socket (`SIOCOUTQ`). Data already acked by TCP counts as done.
+- *Pool size* = buckets + P × R connections per job, so every op the simulator would have active at once has its own connection.
+- *Byte scaling* is 0.1 (1 Gbps testbed vs the simulator's 10 Gbps), so metadata becomes 410 B. Compute times, A, Q and P are unchanged.
+
+**Results (seed 0):**
+- *Collective-only job alone:* every policy wastes 33.7-34.4 accel-s against a floor of 32.0 (5-7% above). That is 10.7 ms per last bucket instead of the ideal 10.0 ms; usable goodput is ~934 Mbps, not 1000. Alone, all policies are the same, as they should be.
+- *Bytes land where they should:* under static_qos, the router's per-class payload matches the expected op bytes exactly: 800,006,400 B of buckets in (job 1, band 0), 169,548 B of metadata in (job 2, band 1), 497,525,472 B of reads in (job 2, band 2).
+- *Quick 2-job run (E2-value):* fair 59.1, static_qos 254.7, srpt 93.8, edf 528.4, atc 385.7. The simulator on the same config gives fair_job 34.7, static_qos 176.9, edf 169.8 and atc 30.5. static_qos and edf starve the high-value data job on both, which matches the midterm finding. But atc does far worse on the testbed than in the simulator, for the reason below.
+
+**Setsockopt re-marks queued data and retransmissions (measured):** a probe flipped one connection's TOS every 20 ms while about 2.5 MB sat unsent in its socket, and a capture recorded the TOS of every outgoing packet.
+- All 2,221 packets of data written before a flip but sent after it carried the new TOS.
+- All 571 retransmissions of packets first sent with the old TOS carried the new TOS.
+
+So setsockopt already re-marks everything not yet handed to the NIC. eBPF marking (T4) has no advantage on retransmissions. PLAN.md T4 was corrected.
+
+**Problems and how they were solved:**
+- *Stale cut points (bug, fixed).* When no op was active, the controller kept publishing the last cut points. A new bucket was then ranked against the previous bucket's near-finished key, landed in band 7, and moved to band 0 a few ms later. The upgrade caused reordering, and the lone job retransmitted thousands of segments and wasted 72 instead of 34. Fix: with no active ops, publish "everything band 0."
+- *Cut points on top of an op's own key (fixed).* With one active op, all 7 cut points equalled that op's key, so a tiny drift between epochs flipped it from band 0 to band 7. Fix: same octile ranking, but each cut point sits halfway between the two neighbouring ops it separates, so a lone op has no cut points. After both fixes, the control above is clean (≤ 9 retransmits for every policy).
+- *Reordering from band changes (open).* In E2-value under atc, ops changed band about 3,600 times in total (C's buckets ~3.8 times each). The router dropped only ~80 packets, but send0 retransmitted 43k segments, nearly all spurious (DSACKs). TCP backs off, and both jobs slow down. Raising Linux's reordering tolerance (`tcp_reordering` 3 → 127) did not help, because RACK still treats it as loss. This affects the dynamic policies (srpt, edf, atc) and not fair or static_qos, so it has to be resolved or explicitly accepted before T3.
+- *numpy/pandas were missing on the new node.* They are now installed by `setup_host.sh`. The simulator tests pass and reproduce the midterm numbers exactly.
+- *Small tooling issues:* `pkill -f` matched the ssh shell running it (now an exact-command match), and tcpdump couldn't overwrite its own file in `/tmp` (now it writes elsewhere as the user).

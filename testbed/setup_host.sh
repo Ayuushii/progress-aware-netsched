@@ -1,7 +1,8 @@
 #!/bin/bash
 # Host setup for send0 and recv0. Safe to rerun.
 # Finds the experiment interface by IP, sets MTU 1500, routes the other
-# experiment subnet via the router, installs iperf3 and build tools.
+# experiment subnet via the router, installs iperf3, build tools and the
+# simulator's numpy/pandas (used to generate compute times).
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./hosts.env
@@ -22,6 +23,6 @@ sudo ip route replace "$DST" via "$GW" dev "$IF"
 
 export DEBIAN_FRONTEND=noninteractive
 sudo -E apt-get update -qq
-sudo -E apt-get install -y -qq iperf3 build-essential >/dev/null
+sudo -E apt-get install -y -qq iperf3 build-essential python3-numpy python3-pandas >/dev/null
 
 echo "$(hostname -s): $IF ($MY_IP) mtu $(cat /sys/class/net/$IF/mtu); $(ip -4 route show "$DST"); $(iperf3 --version | head -1)"

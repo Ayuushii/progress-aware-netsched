@@ -46,6 +46,12 @@ On the router, both linkA and linkB are VLANs on the same physical port (eno1d1)
 - HTB tree on vlan310. Shaped at 1000 Mbit, one unmarked TCP flow gets 934 Mbps goodput, about 98% of the 956 Mbps a 1 Gbit HTB rate allows. HTB's default burst is 1600 b.
 - iperf3 3.9 is installed on all three nodes. Routes and ethtool settings don't survive a reboot, so rerun the setup scripts after one.
 
+## State after T2 (`tb/`)
+
+- `tb/run_tb.sh` builds the runtime on send0 (`make -C tb`) and the receiver on recv0 (`~/tb/bin/receiver`, listening on 10.10.2.10:5300). It reinstalls the HTB tree on the router before every run.
+- send0 TCP: cubic, `tcp_slow_start_after_idle` = 1 and `tcp_reordering` = 3 (defaults, unchanged). Workers set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` = 128 KB per socket.
+- numpy 1.21.5 and pandas 1.3.5 (Ubuntu packages) are on send0 and recv0 for the simulator and `tb/comp_times.py`.
+
 ## Access
 
 - send0 has its own key (`~/.ssh/id_ed25519`, comment `send0-testbed`), authorized on router and recv0, so ssh from send0 works without a forwarded agent.
