@@ -1,139 +1,156 @@
-# CS 740 Midterm Plan (v2, Nov 10)
+# CS 740 Plan (v3, after midterm)
 
-## 0. Context
+## 0. Context and status
 
-Read `docs/proposal.tex` first. Progress-aware network scheduling for heterogeneous AI traffic on a single bottleneck. The unit of cost is a compute-gating event, weighted by logical accelerators `A_e`, measured in wasted accelerator-seconds. The proposed policy is the ATC-style index in the proposal, with per-job fairness floors.
+Read `docs/proposal.tex` first. Progress-aware network scheduling for heterogeneous AI traffic on a single bottleneck. Costs are wasted accelerator-seconds per compute-gating event, weighted by logical accelerators `A_e`. The proposed policy is the ATC-style index with per-job fairness floors.
 
-Midterm deliverables (due today):
-1. Simulator and tests: done.
-2. Results: E0, E1a, E3 (must). E1b and E2 if time. E4 and E5 after the midterm unless I ask.
-3. Testbed skeleton: v1 to v3 with bash, tc and iperf3. No C code for the midterm.
+Done (midterm, Nov 10; on GitHub):
+- Simulator with 11 policies, the brute-force optimum, and 7 tests.
+- Experiments E0, E1a, E1b, E2 (drain, slack, value) and E3. Configs and results are in `results/SUMMARY.md`.
+- Midterm report submitted (`docs/`).
 
-## 1. Status
+Not done: everything on the testbed.
 
-Phase 1 is done: `sim/` (engine, model, policies, offline_opt, workload, metrics). Tests: `python3 -m unittest tests.test_sim`.
+Goal now: build the real system from the proposal. Hosts compute bands and mark DSCP, and a Linux router enforces them with HTB. Then run the key scenarios on it, compare with the simulator, and add eBPF-based marking.
 
-Progress as of Nov 10 (results, configs and every deviation are in `results/SUMMARY.md`):
-- Tests: 7/7 pass. This includes `test_batch_dues_refreshed`, which confirmed that batch due times are recomputed at every event and epoch tick. No fix was needed.
-- Phase 2a is done and reviewed: E0, E1a and E3 (200 instances per n, 600 total; static_qos labelled "FIFO (no classes in static mode)"; crux_like excluded).
-- Phase 2b is done: E1b, plus E2 with three scenarios:
-  - drain: as in §4, Q = q0 = 8.
-  - slack: D has 10 x 4 MB reads, Q = q0 = 2, rho ~0.96.
-  - value: C has A = 8; D has A = 64, T_c = 25 ms, Q = q0 = 2, 4 x 3.125 MB reads; rho 1.04.
-- Decisions made in review:
-  - E1b, E2-drain and E2-slack are kept as valid findings. They show no data stalls, so atc and static_qos tie.
-  - E2-value was a single run, with no further tuning. It separates the policies: atc wastes 0.829x fair_flow, static_qos 4.863x.
-  - Don't change H, q0 or E2-drain.
-- Reproduce with `python3 -m sim.run --exp <E0|E1a|E1b|E2|E3>`. Each run takes 15-90 s. Outputs go to `results/raw/<exp>/` and `results/tables/<exp>.md`.
-- Next: §5 testbed skeleton (T0 setup scripts, T1 `tc_tree.sh`, T2 v1-v3). Not started.
+## 1. Settled simulator decisions (ask before changing)
 
-## 2. Settled decisions (ask before changing any of these)
+- Network: one link, fluid model, exact completions. Allocation is recomputed at every event; 1 ms epoch ticks only for time-dependent policies.
+- Jobs:
+  - Compute jitter is lognormal with sigma = 0.05.
+  - `N_iter = H / T_c`, `H = 10 s`.
+  - RNG is seeded per (seed, job index).
+  - Bucket k of n is released at fraction (k+1)/n of the backward pass (`f_bwd = 0.6`). All buckets of an iteration form the sync event, due at the end of compute.
+- DataLoader:
+  - Fetch only while queued + in-flight < Q and in-flight < P.
+  - Per batch: 4 KB metadata, then R reads, then `T_pre = 5 ms` preprocessing (the batch keeps its in-flight slot), then the queue.
+- Due times follow the proposal and are recomputed at every event and tick. Metadata `d_i = d_e - D_hat`, with `D_hat = read bytes / B`.
+- `p_e = W_e / B`, including unreleased reads and buckets.
+- Allocator:
+  - Floors `min(alpha*B/N, demand_j)` first, by job-local index; the rest by global index.
+  - `alpha = 0.2`, `k = 2`.
+- crux_like uses all network bytes per iteration and is excluded from E3.
+- The floor in tables is `sum_j A_j * N_iter * (last bucket bytes / B)`.
 
-Network
-- One link, `B = 10 Gbps`, fluid model, exact completion times.
-- Allocation recomputed at every event. 1 ms epoch ticks only for time-dependent policies (edf, safs_like, atc, atc_oracle).
+## 2. Output rules
 
-Jobs
-- `A_j`, `T_c`, `f_bwd = 0.6`, compute jitter lognormal with `sigma = 0.05`.
-- `N_iter = H / T_c`, `H = 10 s`.
-- RNG seeded per (seed, job index), so a job gets the same samples alone or in a mix.
-- Bucket k of n released at fraction (k+1)/n of the backward pass. All buckets of an iteration form the sync event, due at the end of compute.
+- Configs are dicts in `run.py` (simulator), or key=value files (testbed).
+- Each experiment writes one `events.csv` and one `jobs.csv` with `scenario`, `policy` and `seed` columns, plus a simple markdown table in `results/.../tables/`.
+- No plots unless I ask.
 
-DataLoader
-- `Q = 4`, `P = 2`. Start a fetch only while queued + in-flight < Q and in-flight < P.
-- Per batch: 4 KB metadata, then R reads, then `T_pre = 5 ms` preprocessing (the batch holds its in-flight slot), then the queue.
+## 3. Phases
 
-Due times and service
-- As in the proposal. Metadata `d_i = d_e - D_hat`, with `D_hat = read bytes / B`.
-- **Check:** batch due times must be recomputed at every event and epoch tick, not only at fetch. Verify this and fix it if needed, before any experiment.
-- `p_e = W_e / B`. `W_e` includes reads and buckets not yet released.
+Do the phases in order (Phase S can run any time). Stop after each phase with the end-of-phase summary from CLAUDE.md.
 
-Allocator
-- Floors first: `min(alpha*B/N, demand_j)` per job, poured into that job's ops by index.
-- Then the remainder by global index.
-- Defaults: `alpha = 0.2`, `k = 2`.
+### Phase T0: testbed refresh
 
-Policies (11)
-- fair_flow, fair_job, srpt, edf, static_qos
-- safs_like: urgent ops first by EDF, then collectives, then EDF. This is an approximation that I will check against the SAFS paper.
-- crux_like: `A_j * T_c / (all network bytes per iteration / B)`. Excluded from E3 (static mode has no jobs).
-- coflow: `1 / W_e`
-- atc_noslack, atc, atc_oracle
+- The old CloudLab experiment has probably expired. I will re-instantiate it with `testbed/profile.py` (now Utah m510: one Mellanox ConnectX-3 10 Gb experiment port, so both router links share it as VLANs) and give you the new hostnames.
+- Update `testbed/hosts.env`. Re-collect interface names, VLAN ids, kernel and tool versions into `testbed/TESTBED.md`. IPs stay the same.
+- Set up passwordless ssh from send0 to router and recv0, so you can run commands on them yourself. Give me the one or two lines to run once if it needs my forwarded key.
+- Start `docs/NOTES.md`.
 
-Reporting
-- Minimum possible stall: `sum_j A_j * N_iter * (last bucket bytes / B)`, or the op cap instead of B if a cap is set. Report it as a separate line in each table.
+### Phase T1: router enforcement (bash)
 
-E3 static instances
-- A from {8, 16, 32, 64}, 1 to 50 MB per op, due times uniform up to the total work time.
-- OPT by brute force over event orders.
-
-## 3. Outputs
-
-- Experiment configs are Python dicts in `run.py`. No YAML.
-- Per experiment:
-  - `results/raw/<exp>/events.csv` and `results/raw/<exp>/jobs.csv`, with `policy` and `seed` columns.
-  - `results/tables/<exp>.md`: a simple table plus the config and rho.
-  - E2 also writes `results/raw/E2/timeseries.csv`.
-- No plots.
-
-## 4. Experiments
-
-Defaults: 10 seeds. Report offered load rho for every config. If you change bytes to hit a rho target, log the change in the table file.
-
-Phase 2a (do these, then stop and show me the tables):
-- **E0 (control).** Each job type alone, then a 2-job mix at rho ~ 0.4. Expect equal results across policies.
-- **E1a (size vs value).**
-  - Job L: A = 64, T_c = 200 ms, 4 x 25 MB buckets, no data I/O.
-  - Job S: A = 8, T_c = 50 ms, 2 MB reads, Q = 4, metadata on.
-  - Reach rho ~ 1 by increasing S's number of reads R. Keep each read at 2 MB.
-- **E3 (OPT gap).** 200 static instances, n in {4, 6, 8}.
-  - Per policy: mean and p95 of cost/OPT, plus the fraction of instances where it equals OPT.
-  - Exclude OPT = 0 instances from the ratios and report their count.
-
-Phase 2b (only after I review 2a):
-- **E1b (metadata gating).**
-  - Job M: A = 32, 4 KB metadata gating 4 x 16 MB reads, Q = 2.
-  - Job K: A = 8, 64 MB bulk reads, Q = 8.
-  - Target rho ~ 1.
-- **E2 (priority reversal).**
-  - Job C: A = 32, collective-heavy.
-  - Job D: A = 32, data-heavy, starting at q0 = 8.
-  - Timeseries for atc, static_qos and fair_flow: D's queue depth, D's rate share, and the max index of C's and D's ops.
-
-After the midterm: E4 (mixed workload) and E5 (alpha and k sweeps).
-
-## 5. Testbed skeleton
-
-Facts are in `testbed/TESTBED.md`. Topology: send0 (10.10.1.10) -> router -> recv0 (10.10.2.10). The bottleneck is the router's linkB VLAN interface, shaped to 1 Gbps.
-
-SSH: try `ssh -o BatchMode=yes` to the router once. If it fails (your shell may not see my forwarded key), write the scripts and give me the exact commands to run on each node.
-
-T0 `setup_host.sh` (send0, recv0) and `setup_router.sh`:
-- Find interfaces by IP.
+`testbed/setup_host.sh` (send0, recv0):
+- Find the experiment interface by IP.
 - `ip route replace` to the other subnet via the router.
-- Install iperf3 with `DEBIAN_FRONTEND=noninteractive`.
-- Router only: `ip_forward=1`, and `ethtool -K ... tso off gso off gro off` on the linkB VLAN interface and its physical parent.
-- Check: `ping 10.10.2.10` from send0.
+- Install `iperf3` and build tools with `DEBIAN_FRONTEND=noninteractive`.
 
-T1 `tc_tree.sh <rate> <alpha> <njobs>` on the router's linkB VLAN interface:
-- HTB root with a default class for unmarked traffic.
+`testbed/setup_router.sh`:
+- Set `ip_forward=1`.
+- Find the linkB VLAN interface (the one holding 10.10.2.1) and its physical parent by IP.
+- Set MTU 1500 on all experiment VLAN interfaces (all three nodes). Leave physical ports as they are.
+- Run `ethtool -K ... tso off gso off gro off` on the linkB interface and its physical parent. Also turn off GRO on the linkA interface, and LRO (plus rx-gro-hw, if listed) on the physical port(s). Save the `ethtool -k` output.
+- Copy scripts to router and recv0 and pull outputs back over ssh from send0. Raw outputs go in `results/testbed/T1/`.
+
+`testbed/tc_tree.sh <rate> <alpha> <njobs>` on the router's linkB VLAN interface:
+- HTB root, with a default class for unmarked traffic.
 - Per-job class: `rate = alpha*rate/njobs`, `ceil = rate`.
 - Per (job, band) leaf: tiny rate, `ceil = rate`, `prio = band`, `fq_codel` qdisc.
-- DSCP = (job << 3) | band, job 1..7, band 0..7. TOS byte = DSCP << 2.
+- DSCP = (job << 3) | band, job 1..7, band 0..7 (0 highest). TOS byte = DSCP << 2.
 - Filters: `u32 match ip dsfield`.
 - Class minors are hex. Use a collision-free scheme and document it in the script header.
 - Set `quantum` explicitly.
+- Never touch the control interface or the physical port.
 
-T2 validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` output. One simple table per test.
+Validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` output, with one simple table per test.
 - **v1:** one unmarked flow. Expect ~1 Gbps.
-- **v2:** two jobs, low band, alpha = 0.5, job 1 with 8 flows and job 2 with 1 flow. Each job should get at least its floor.
-- **v3:** job 1 in band 0, job 2 in band 7, alpha = 0.2. Expect job 1 ~ B - G_2 and job 2 ~ G_2. If not, stop and report.
+- **v2:** two jobs in a low band, alpha = 0.5, job 1 with 8 flows and job 2 with 1 flow. Each job should get at least its floor.
+- **v3:** job 1 in band 0, job 2 in band 7, alpha = 0.2. Expect job 1 ~ B - G_2 and job 2 ~ G_2. If HTB does not behave this way, stop and report. Don't redesign.
 
-After the midterm: `sender.c` and `receiver.c` (C, Makefile), v4 (mid-flow band change), and the emulated workers.
+### Phase T2: C runtime (C, Makefile, in `tb/`)
 
-## 6. Report handoff
+`receiver.c` (recv0):
+- epoll server.
+- Each connection carries a sequence of ops: an 16-byte header {op_id, bytes}, then the payload.
+- After the full payload, it replies with an 8-byte ack.
 
-`results/SUMMARY.md`:
-- Per experiment: the config, rho, the table, and 2 to 3 factual lines.
-- Testbed status.
-- A list of deviations from this plan.
+`worker.c` (send0), one process per job:
+- Reads a key=value job config: A, T_c, f_bwd, buckets, Q, P, R, read/meta bytes, T_pre, N_iter, seed.
+- Same job model as the simulator:
+  - Compute is emulated with timers.
+  - Gradient buckets are released during the backward pass and form the sync event.
+  - DataLoader pipeline: metadata, then reads, then T_pre, then the queue.
+- Single-threaded event loop (epoll + timerfd). Non-blocking sockets.
+- A pool of persistent TCP connections per job to recv0. An op takes a free connection, sends its header and payload in 64 KB chunks, and completes when the ack arrives.
+- Before each chunk, recompute the op's band and, if it changed, `setsockopt(IP_TOS)`.
+- All timing is taken on send0, so no clock sync is needed.
+- Logs per gating event: due, completion, stall, A. It computes wasted accel-s exactly as the simulator does.
+
+`bands.c`, shared by all workers. Policy is a command-line flag. Every policy uses the same enforcement; only the band function differs.
+- `fair`: every op in band 7.
+- `static_qos`: collective 0, metadata 1, read 2.
+- `srpt`: log-scale bands by remaining bytes.
+- `edf`: bands by slack `d_i - t - p_i`.
+- `atc`: the ATC index from the proposal, mapped to bands by the controller's thresholds.
+
+`controller.c` (send0):
+- Workers publish each active op's (index, remaining bytes) into a shared-memory table.
+- Every 10 ms epoch, the controller computes `p_bar` and 7 quantile thresholds over the active ATC indices and publishes them. Workers read them when computing bands.
+- Note for the report: across hosts, this would be a network controller. Shared memory is used because all workers run on one host.
+
+`run_tb.sh`:
+- Sets up `tc_tree.sh` for the scenario's job count.
+- Starts receiver, controller and workers.
+- Collects CSVs into `results/testbed/<exp>/`.
+
+Sanity checks before experiments:
+- One worker alone with a collective-only job gives stall ~ floor.
+- `tc -s class show` shows bytes landing in the expected (job, band) classes.
+
+### Phase T3: testbed experiments vs simulator
+
+- The testbed bottleneck is 1 Gbps. Scale all bytes by 0.1 relative to the simulator configs; keep T_c, A, Q and P.
+- Also run the simulator with `B = 1 Gbps` and the same scaled configs, for an apples-to-apples comparison.
+- Scenarios: E0 (alone + mix), E1a, E2-slack, E2-value. Policies: fair, static_qos, srpt, edf, atc. 5 seeds each.
+- Table per scenario:
+  - Testbed wasted accel-s (mean ± std) next to the simulator value for the same policy.
+  - Collective and data split.
+  - TCP retransmits per run (from `ss -ti` or `/proc/net/netstat` deltas on send0).
+- Report honestly where the testbed and simulator disagree, and why if known (TCP ramp-up, reordering on band change, HTB burst behavior). Don't tune to match.
+
+### Phase T4: eBPF DSCP marking
+
+- `tb/bpf/mark.bpf.c`: a tc clsact egress program on send0's linkA VLAN interface (the one holding 10.10.1.10, where packets are plain IP).
+  - It looks up a pinned BPF hash map keyed by the TCP 4-tuple, giving the DSCP value.
+  - It rewrites the TOS byte and fixes the IP checksum (`bpf_l3_csum_replace`).
+- Workers get a `--mark=bpf` mode: instead of `setsockopt`, they update the map entry for the connection through libbpf. This needs root.
+- Install clang, llvm, libbpf-dev, bpftool and kernel headers as needed (kernel 5.15). Add a loader script and a detach script; both must be safe to rerun.
+- Validation:
+  - Packet capture (`tcpdump -v` on the router) shows the expected DSCP.
+  - `tc -s class show` matches the setsockopt mode.
+- Experiment: rerun E2-value and E1a with `--mark=bpf`. Compare wasted accel-s, retransmits, and the cost of a band update (setsockopt vs map update, measured in the worker).
+- Note: retransmitted packets get the op's current band under eBPF, but not under setsockopt.
+
+### Phase S: simulator regime sweep (any time, Python)
+
+- Start from E2-value. Sweep the data job's Q in {1, 2, 3, 4, 6, 8} and the accelerator ratio A_D / A_C in {1/8, 1/4, 1/2, 1, 2, 4, 8}, keeping rho ~ 1.0.
+- Policies: atc, static_qos, edf, fair_flow. 5 seeds.
+- Output: one table where each cell is atc's wasted accel-s divided by static_qos's, plus a raw CSV. No plot unless I ask.
+
+## 4. Testbed safety
+
+- Never modify the control network interface (the one holding the public IP used for ssh) on any node.
+- Shape only on the router's linkB VLAN interface. Never attach qdiscs to the physical port.
+- Find interfaces by IP, never by name. Scripts must be safe to rerun.
+- Don't run heavy simulator sweeps while testbed experiments run.

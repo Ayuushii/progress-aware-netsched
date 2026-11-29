@@ -1,0 +1,6 @@
+== v1 2026-11-28T23:45:02-07:00
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+== v2 2026-11-28T23:45:43-07:00
+vlan310: htb root 1000mbit, 2 jobs at 250000kbit guaranteed (alpha 0.5), 8 bands each, default 1:2
+== v3 2026-11-28T23:46:09-07:00
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2

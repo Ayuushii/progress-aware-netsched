@@ -1,35 +1,56 @@
 # Testbed fact sheet
 
-Experiment `ayushii-325477`, CloudLab project UWGradSystems, Utah cluster, 3 x m510.
-Captured Nov 9, 2026. Interface names and VLAN ids change on re-instantiation; IPs do not.
+Collected 2026-11-28 (Phase T0). CloudLab experiment `finalprojcn`, project `cs740-uwmadison-pg0`, Utah m510 nodes, image UBUNTU22-64-STD. Hostnames are in `hosts.env`.
+
+```
+send0 10.10.1.10 --linkA (VLAN 312)-- 10.10.1.1 router 10.10.2.1 --linkB (VLAN 310)-- 10.10.2.10 recv0
+```
+The bottleneck is the router's egress on linkB (10.10.2.1).
 
 ## Nodes
 
-| node | ssh host | experiment IP | experiment iface | control iface (do not touch) |
-|---|---|---|---|---|
-| send0 | ms1006.utah.cloudlab.us | 10.10.1.10 | vlan354@eno1d1 | eno1, 128.110.217.121 |
-| router | ms1011.utah.cloudlab.us | 10.10.1.1 (linkA), 10.10.2.1 (linkB) | vlan354@eno1d1 (A), vlan388@eno1d1 (B) | eno1, 128.110.217.126 |
-| recv0 | ms1019.utah.cloudlab.us | 10.10.2.10 | vlan388@eno1d1 | eno1, 128.110.217.134 |
+| node | hostname | control iface (do not touch) | experiment IP | VLAN iface | VLAN id | parent port |
+|---|---|---|---|---|---|---|
+| send0 | ms1115.utah.cloudlab.us | eno1, 128.110.217.175/21 | 10.10.1.10/24 | vlan312 | 312 | eno1d1 |
+| router | ms1136.utah.cloudlab.us | eno1, 128.110.217.196/21 | 10.10.1.1/24 (linkA) | vlan312 | 312 | eno1d1 |
+| router | | | 10.10.2.1/24 (linkB) | vlan310 | 310 | eno1d1 |
+| recv0 | ms1113.utah.cloudlab.us | eno1, 128.110.217.173/21 | 10.10.2.10/24 | vlan310 | 310 | eno1d1 |
 
-## Common software and hardware
+Interface names are recorded here for reference only. Scripts find interfaces by IP.
 
-- Ubuntu 22.04 image, kernel 5.15.0-198-generic
-- Python 3.10.12
-- iproute2 5.15.0 (tc)
-- iperf3: not installed on any node
-- Physical experiment port: eno1d1, 10000 Mb/s, full duplex (m510: Mellanox ConnectX-3)
+On the router, both linkA and linkB are VLANs on the same physical port (eno1d1). The port is full duplex, so ingress from send0 and egress to recv0 don't compete. The router's qdisc tree still goes only on vlan310, never on eno1d1.
 
-## Bottleneck
+## Hardware and software (identical on all three nodes)
 
-- Shape on the router's **linkB VLAN interface** (currently vlan388, holds 10.10.2.1). Traffic direction: send0 -> recv0.
-- Do **not** put qdiscs on eno1d1. Packets there carry an 802.1Q tag, so `u32 match ip dsfield` offsets shift and filters silently miss. On the VLAN interface packets are still plain IP.
-- vlan388 default qdisc is `noqueue`. Attaching the HTB root replaces it.
-- Both router links share eno1d1. That is fine: linkA traffic is ingress, linkB traffic is egress, and the port is full duplex.
+- CPU: 16 x Intel Xeon D-1548 @ 2.00 GHz, 62 GiB RAM.
+- Experiment NIC: Mellanox ConnectX-3 Pro (MT27520), driver mlx4_en 4.0-0, firmware 2.36.7000, 10 Gb/s.
+- OS: Ubuntu 22.04.2 LTS, kernel 5.15.0-203-generic (headers installed).
+- iproute2 5.15.0 (libbpf 0.5.0), ethtool 5.16, gcc 11.4.0, GNU Make 4.3, tcpdump 4.99.1, Python 3.10.12.
+- Not in the base image: iperf3 (installed in T1), clang, bpftool, libbpf-dev (T4).
+- TCP congestion control: cubic. Default qdisc: fq_codel.
 
-## Gotchas
+## Initial state (before T1)
 
-- `ethtool` without sudo prints `netlink error: Operation not permitted`. Use sudo for ethtool, tc, sysctl.
-- vlan388 reports gso_max_size 65536. Disable tso/gso/gro on both the VLAN interface and eno1d1 before shaping.
-- Routes between 10.10.1.0/24 and 10.10.2.0/24 are not assumed. setup scripts add them with `ip route replace`.
-- Never modify eno1 on any node. It is the ssh/control network, and breaking it locks us out until re-instantiation.
-- The experiment expires. Extend it in the CloudLab portal before long runs.
+- MTU 1500 on all VLAN interfaces and physical ports.
+- Offloads on every experiment interface: TSO, GSO and GRO on. LRO and rx-gro-hw are `off [fixed]` in mlx4_en, so they can't be changed (and don't need to be).
+- Qdiscs: `noqueue` on the VLAN interfaces; `mq` with 16 fq_codel children on eno1d1.
+- `ip_forward` is already 1 on all three nodes (CloudLab default).
+- No routes between subnets yet. send0 only knows 10.10.1.0/24 and recv0 only knows 10.10.2.0/24.
+- RTT is about 0.2 ms on each link (ping send0 to router, recv0 to router).
+
+## State after T1 (`setup_host.sh`, `setup_router.sh`, `tc_tree.sh`)
+
+- Routes: send0 has 10.10.2.0/24 via 10.10.1.1, and recv0 has 10.10.1.0/24 via 10.10.2.1. send0 to recv0 is one hop (TTL 63), with an RTT of about 0.37 ms.
+- Router offloads: TSO, GSO and GRO are off on vlan310 and eno1d1, and GRO is off on vlan312. LRO and rx-gro-hw were skipped because they are fixed off. The full state is in `results/testbed/T1/ethtool_router.txt`.
+- Unshaped send0 to recv0 throughput (one iperf3 flow, router offloads off): 7.4 Gbps.
+- HTB tree on vlan310. Shaped at 1000 Mbit, one unmarked TCP flow gets 934 Mbps goodput, about 98% of the 956 Mbps a 1 Gbit HTB rate allows. HTB's default burst is 1600 b.
+- iperf3 3.9 is installed on all three nodes. Routes and ethtool settings don't survive a reboot, so rerun the setup scripts after one.
+
+## Access
+
+- send0 has its own key (`~/.ssh/id_ed25519`, comment `send0-testbed`), authorized on router and recv0, so ssh from send0 works without a forwarded agent.
+
+## Decisions carried over from earlier testbeds
+
+- MTU 1500 on all experiment VLAN interfaces; physical ports left as they are.
+- Router: GRO, TSO and GSO off on the linkB interface; GRO off on the linkA interface; LRO (and rx-gro-hw if listed) off on the physical port(s).
