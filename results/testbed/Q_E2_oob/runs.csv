@@ -1,0 +1,16 @@
+scenario,policy,seed,bands,goodput_mbit,rcv_clamp,epoch_ms,qdisc,oob,retrans_segs,out_segs,wall_s
+E2_value,fair,0,rank,934,131072,10,atcq,1,0,911810,15.639
+E2_value,fair,1,rank,934,131072,10,atcq,1,0,912500,15.570
+E2_value,fair,2,rank,934,131072,10,atcq,1,0,912315,15.514
+E2_value,fair,3,rank,934,131072,10,atcq,1,2,912092,15.576
+E2_value,fair,4,rank,934,131072,10,atcq,1,0,912384,15.597
+E2_value,static_qos,0,rank,934,131072,10,atcq,1,0,909098,13.658
+E2_value,static_qos,1,rank,934,131072,10,atcq,1,0,909104,13.701
+E2_value,static_qos,2,rank,934,131072,10,atcq,1,2,909378,13.564
+E2_value,static_qos,3,rank,934,131072,10,atcq,1,1,909103,13.719
+E2_value,static_qos,4,rank,934,131072,10,atcq,1,0,909068,13.634
+E2_value,atc,0,rank,934,131072,10,atcq,1,157,908362,15.272
+E2_value,atc,1,rank,934,131072,10,atcq,1,117,908810,15.389
+E2_value,atc,2,rank,934,131072,10,atcq,1,165,907805,15.297
+E2_value,atc,3,rank,934,131072,10,atcq,1,150,908458,15.334
+E2_value,atc,4,rank,934,131072,10,atcq,1,125,908686,15.351

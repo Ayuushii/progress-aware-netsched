@@ -2,7 +2,7 @@
 
 All numbers come from the fluid simulator (`sim/`), with B = 10 Gbps, alpha = 0.2, k = 2, epoch 1 ms, sigma = 0.05, H = 10 s (N_iter = H / T_c), and 10 seeds. Costs are wasted accelerator-seconds, given as the mean ± std over seeds.
 
-The "floor" is the minimum possible stall, `sum_j A_j * N_iter * (last bucket bytes / B)`. "Above floor norm." is (wasted - floor) divided by fair_flow's (wasted - floor).
+The "minimum stall" is the smallest possible stall, `sum_j A_j * N_iter * (last bucket bytes / B)`. "Above min. stall norm." is (wasted - minimum stall) divided by fair_flow's (wasted - minimum stall).
 
 Full tables, with the collective/data split, per-job columns and config dumps, are in `results/tables/<exp>.md`. Raw data is in `results/raw/<exp>/events.csv` and `results/raw/<exp>/jobs.csv`, plus `E3/costs.csv` and `E2/timeseries.csv`.
 
@@ -15,11 +15,11 @@ Config:
 - data: A = 8, T_c = 50 ms, 4 KB metadata + 6 x 2 MB reads, Q = 4.
 - both: A = 32, T_c = 100 ms, 4 x 5 MB buckets + 4 KB metadata + 4 x 2 MB reads, Q = 4.
 
-Alone (rho = 0.200 / 0.192 / 0.224): every policy gives the same result, which equals the floor. That is 32.000 (coll), 0.000 (data) and 12.800 (both), all with std 0.
+Alone (rho = 0.200 / 0.192 / 0.224): every policy gives the same result, which equals the minimum stall. That is 32.000 (coll), 0.000 (data) and 12.800 (both), all with std 0.
 
-Mix of coll + data, rho = 0.392, floor 32.000:
+Mix of coll + data, rho = 0.392, minimum stall 32.000:
 
-| policy | wasted | above floor norm. |
+| policy | wasted | above min. stall norm. |
 |---|---|---|
 | fair_flow | 38.947 ± 1.708 | 1.000 |
 | fair_job | 36.970 ± 0.840 | 0.715 |
@@ -29,7 +29,7 @@ Mix of coll + data, rho = 0.392, floor 32.000:
 | edf, static_qos, safs_like, crux_like, atc, atc_oracle | 32.963 ± 0.170 | 0.139 |
 
 - Alone, every policy is identical, including the job with both collectives and data.
-- At rho = 0.39, the waste is 20-22% above the floor for fair_flow and srpt, and 3.0% for the priority policies.
+- At rho = 0.39, the waste is 20-22% above the minimum stall for fair_flow and srpt, and 3.0% for the priority policies.
 - In the mix, the data job never stalls under any policy.
 
 ## E1a: size vs value
@@ -38,9 +38,9 @@ Config:
 - L: A = 64, T_c = 200 ms, 4 x 25 MB buckets.
 - S: A = 8, T_c = 50 ms, 4 KB metadata + 19 x 2 MB reads, Q = 4.
 
-rho = 1.008, floor 64.000.
+rho = 1.008, minimum stall 64.000.
 
-| policy | wasted | above floor norm. |
+| policy | wasted | above min. stall norm. |
 |---|---|---|
 | fair_flow | 255.958 ± 4.336 | 1.000 |
 | srpt | 247.634 ± 3.864 | 0.957 |
@@ -49,9 +49,9 @@ rho = 1.008, floor 64.000.
 | atc_noslack | 70.715 ± 0.148 | 0.035 |
 | edf, static_qos, safs_like, crux_like, atc, atc_oracle | 70.258 ± 0.000 | 0.033 |
 
-- srpt is within 4% of fair_flow above the floor. All waste is L's collective stall, and S's data stall is 0 under every policy.
+- srpt is within 4% of fair_flow above the minimum stall. All waste is L's collective stall, and S's data stall is 0 under every policy.
 - All policies that favour collectives tie, because prioritising L costs S nothing.
-- The 6.258 accel-s above the floor is deterministic. S always has reads in flight, so its alpha floor (0.1 B) leaves L's last bucket at 0.9 B: 22.2 ms instead of 20 ms.
+- The 6.258 accel-s above the minimum stall is deterministic. S always has reads in flight, so its alpha floor (0.1 B) leaves L's last bucket at 0.9 B: 22.2 ms instead of 20 ms.
 
 ## E1b: metadata gating
 
@@ -59,7 +59,7 @@ Config:
 - M: A = 32, T_c = 90 ms, 4 KB metadata + 4 x 16 MB reads, Q = 2.
 - K: A = 8, T_c = 125 ms, 4 KB metadata + 1 x 64 MB read, Q = 8.
 
-rho = 0.979, floor 0.
+rho = 0.979, minimum stall 0.
 
 - Every policy wastes 0.000 ± 0.000. Neither job ever runs short of batches, so the policies cannot be told apart in this config.
 
@@ -71,9 +71,9 @@ Config:
 - C: A = 32, T_c = 100 ms, 4 x 20 MB buckets.
 - D: A = 32, T_c = 100 ms, 4 KB metadata + 16 x 4 MB reads, Q = q0 = 8.
 
-rho = 1.152, floor 51.200.
+rho = 1.152, minimum stall 51.200.
 
-| policy | wasted | above floor norm. |
+| policy | wasted | above min. stall norm. |
 |---|---|---|
 | fair_flow | 179.405 ± 1.494 | 1.000 |
 | crux_like | 178.579 ± 1.528 | 0.994 |
@@ -90,9 +90,9 @@ rho = 1.152, floor 51.200.
 
 Config: the same C as drain; D has 4 KB metadata + 10 x 4 MB reads and Q = q0 = 2.
 
-rho = 0.960, floor 51.200.
+rho = 0.960, minimum stall 51.200.
 
-| policy | wasted | above floor norm. |
+| policy | wasted | above min. stall norm. |
 |---|---|---|
 | fair_flow, crux_like | 121.620 ± 2.170 | 1.000 |
 | srpt | 118.477 ± 1.350 | 0.955 |
@@ -108,9 +108,9 @@ Config:
 - C: A = 8, T_c = 100 ms, 4 x 20 MB buckets.
 - D: A = 64, T_c = 25 ms, 4 KB metadata + 4 x 3.125 MB reads, Q = q0 = 2.
 
-rho = 1.040, floor 12.800. This was one run with no tuning.
+rho = 1.040, minimum stall 12.800. This was one run with no tuning.
 
-| policy | wasted | collective | data | above floor norm. |
+| policy | wasted | collective | data | above min. stall norm. |
 |---|---|---|---|---|
 | fair_flow | 36.368 ± 0.237 | 36.368 | 0.000 | 1.000 |
 | fair_job | 34.827 ± 0.270 | 34.827 | 0.000 | 0.935 |
@@ -182,5 +182,5 @@ Not started. The PLAN §5 work (T0 setup scripts, T1 `tc_tree.sh`, T2 v1-v3 vali
 - **Outputs:**
   - events.csv and jobs.csv have an extra `scenario` column.
   - E3 writes a single `costs.csv` (one row per instance, one column per policy) instead of events/jobs files.
-- **Floor:** the op-cap variant of the floor formula is not used, because no experiment sets a per-op cap (all caps are B).
+- **Minimum stall:** the op-cap variant of the minimum-stall formula is not used, because no experiment sets a per-op cap (all caps are B).
 - **Tests:** the no-contention test uses a collective-only job and a data-only job, each alone. The due-time test uses an overloaded data job (R = 40) so that it stalls.

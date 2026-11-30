@@ -1,0 +1,34 @@
+== v1 2026-11-29T13:59:17-07:00
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v2 2026-11-29T13:59:43-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=50)
+== v3 2026-11-29T14:00:08-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== solo 2026-11-29T14:00:43-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v1 2026-11-29T14:03:22-07:00
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v2 2026-11-29T14:03:59-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=50)
+== v3 2026-11-29T14:04:24-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== solo 2026-11-29T14:04:59-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v3 2026-11-29T14:06:47-07:00
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== solo 2026-11-29T14:07:13-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v1 2026-11-29T14:08:02-07:00
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20)
+== v2 2026-11-29T14:08:28-07:00
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=50)
+== oob 2026-11-29T16:49:40-07:00
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20 oob=1)
+== toggle 2026-11-29T16:49:58-07:00
+vlan310: htb root 1000mbit, 2 jobs at 100000kbit guaranteed (alpha 0.2), 8 bands each, default 1:2
+vlan310: tbf 1000mbit burst 16384 + atcq (alpha=20 oob=0)

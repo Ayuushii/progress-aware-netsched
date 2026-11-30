@@ -1,0 +1,15 @@
+write: promote 10.10.1.10:60111 -> band 0 at 105911.12 1689586.76
+params rate_mbit 1000 alpha 20 oob 1 limit 10000 flow_limit 256 idle_ms 10 unmarked_kbit 100
+qlen 400 backlog 605600 flows 5 enq 534409 deq 534010
+drops total 0 flow 64 nomem 0
+flows created 5 freed 0
+band_changes inband 0 oob 0 job_sets 2
+updates 0 stale 0 nomatch 0 bad_lines 0
+dequeue floor 106632 prio 427378
+update_to_dequeue n 0 mean_ns 0 max_ns 0 hist_log2us 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+flow saddr daddr sport dport job band qlen gen
+flow 0.0.0.0 0.0.0.0 0 0 0 7 0 0
+flow 10.10.1.10 10.10.2.10 60111 5202 2 7 240 0
+flow 10.10.1.10 10.10.2.10 47695 5201 0 7 0 0
+flow 10.10.1.10 10.10.2.10 42737 5201 1 0 159 0
+flow 10.10.1.10 10.10.2.10 57733 5202 0 7 0 0

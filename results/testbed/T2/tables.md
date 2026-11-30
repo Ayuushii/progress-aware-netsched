@@ -4,9 +4,9 @@ B = 1000 Mbit HTB tree, alpha = 0.2, k = 2, epoch 10 ms. Bytes are scaled by 0.1
 
 ## 1. Collective-only job alone (E0 coll: A = 64, T_c = 200 ms, 4 x 1.25 MB buckets, 50 iters)
 
-Floor = 64 x 50 x 1.25 MB / 125 MB/s = 32.000. Simulator (any policy): 32.000.
+Minimum stall = 64 x 50 x 1.25 MB / 125 MB/s = 32.000. Simulator (any policy): 32.000.
 
-| policy | wasted | wasted / floor | retransmits | classes with bytes |
+| policy | wasted | wasted / minimum stall | retransmits | classes with bytes |
 |---|---|---|---|---|
 | fair | 34.121 | 1.066 | 1 | 1:117 |
 | static_qos | 33.658 | 1.052 | 1 | 1:110 |
@@ -30,7 +30,7 @@ Under fair, the same totals land in 1:117 and 1:217 (band 7). Under atc, the byt
 
 ## 3. Quick 2-job run (E2-value: C A = 8, 4 x 2 MB buckets, T_c = 100 ms; D A = 64, 4 x 312.5 KB reads, T_c = 25 ms, Q = 2)
 
-Not T3: one seed. The simulator column is the simulator at B = 1 Gbps with the same scaled config and seed (floor 12.8).
+Not T3: one seed. The simulator column is the simulator at B = 1 Gbps with the same scaled config and seed (minimum stall 12.8).
 
 | policy | testbed wasted | C (coll) | D (data) | retransmits | simulator wasted (C / D) |
 |---|---|---|---|---|---|

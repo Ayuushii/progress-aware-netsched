@@ -14,10 +14,14 @@ struct hdr {
   uint64_t op_id, bytes;
 };
 
-/* One active op of one job, published by its worker. Higher key = more urgent. */
+/* One active op of one job, published by its worker. Higher key = more urgent. band: the
+ * worker's own band for it (used by the controller for unranked policies); sport: local port of
+ * the op's connection (0 if it has none yet); op: op id, so the controller sees a new op. */
 struct slot {
-  uint32_t active, pad;
+  uint32_t active;
+  int32_t band;
   double key, remaining;
+  uint32_t sport, op;
 };
 
 /* Shared between the controller and all workers on send0. */

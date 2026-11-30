@@ -3,9 +3,9 @@
 ### mix (jobs: L, S)
 
 rho = 1.008  
-minimum possible stall (last-bucket floor): 64.000 accel-s
+minimum stall (last bucket's transfer time): 64.000 accel-s
 
-| policy | wasted accel-s (mean ± std) | norm. to fair_flow | above floor | above floor norm. | collective | data | job L | job S |
+| policy | wasted accel-s (mean ± std) | norm. to fair_flow | above min. stall | above min. stall norm. | collective | data | job L | job S |
 |---|---|---|---|---|---|---|---|---|
 | fair_flow | 255.958 ± 4.336 | 1.000 | 191.958 | 1.000 | 255.958 | 0.000 | 255.958 | 0.000 |
 | fair_job | 167.025 ± 2.039 | 0.653 | 103.025 | 0.537 | 167.025 | 0.000 | 167.025 | 0.000 |

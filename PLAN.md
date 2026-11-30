@@ -30,7 +30,7 @@ Goal now: build the real system from the proposal. Hosts compute bands and mark 
   - Floors `min(alpha*B/N, demand_j)` first, by job-local index; the rest by global index.
   - `alpha = 0.2`, `k = 2`.
 - crux_like uses all network bytes per iteration and is excluded from E3.
-- The floor in tables is `sum_j A_j * N_iter * (last bucket bytes / B)`.
+- The minimum stall in tables is `sum_j A_j * N_iter * (last bucket bytes / B)`.
 
 ## 2. Output rules
 
@@ -120,7 +120,7 @@ Validation with iperf3 (`-S <tos>`). Save the raw JSON and `tc -s class show` ou
 - Collects CSVs into `results/testbed/<exp>/`.
 
 Sanity checks before experiments:
-- One worker alone with a collective-only job gives stall ~ floor.
+- One worker alone with a collective-only job gives stall ~ minimum stall.
 - `tc -s class show` shows bytes landing in the expected (job, band) classes.
 
 ### Phase T3: testbed experiments vs simulator
@@ -136,7 +136,25 @@ Sanity checks before experiments:
   - TCP retransmits per run (from `ss -ti` or `/proc/net/netstat` deltas on send0).
 - Report honestly where the testbed and simulator disagree, and why if known (TCP ramp-up, reordering on band change, HTB burst behavior). Don't tune to match.
 
-### Phase T4: eBPF DSCP marking
+### Phase Q: per-flow priority qdisc (kernel module, router only)
+
+Full spec: `docs/QDISC_SPEC.md`. A mechanism experiment, not a policy change. HTB fixes priority per queue, so a queued packet can't be promoted. The T3 attribution tied about two thirds of the classified pre-stall delay to blocked promotions or stranded packets.
+- `tb/kmod/sch_atcq.c` (kernel 5.15): per-flow FIFOs keyed by 5-tuple. The dequeue order is:
+  - per-job fairness floors (credit-based), first;
+  - then the best current band, round-robin by job and then by flow;
+  - always the chosen flow's head packet.
+
+  The qdisc sits under a TBF parent at 1 Gbps on the router's linkB VLAN interface. Queues are bounded, with tail drop and stats.
+- Band source (module param `oob`): in-band (the newest packet's DSCP), or out-of-band (controller updates through a router agent, with generation numbers; DSCP sets only a new flow's starting band).
+- Workers re-band in place with no migration (`bands=rank`). Everything else stays at T3 settings.
+- Follow the spec's build order, and stop if a step fails. If the router crashes, stop and report; don't reload a broken module.
+- Experiments:
+  - E2-value first: fair, static_qos and atc, seeds 0-4, both modes, next to T3 and the simulator. Stop and report.
+  - Then E1a and E0 mix with all five policies.
+  - Then repeat the D stall attribution on the qdisc.
+- Report paired per-seed differences against fair, and promotion latency per mode.
+
+### Phase T4 (optional): eBPF DSCP marking
 
 - `tb/bpf/mark.bpf.c`: a tc clsact egress program on send0's linkA VLAN interface (the one holding 10.10.1.10, where packets are plain IP).
   - It looks up a pinned BPF hash map keyed by the TCP 4-tuple, giving the DSCP value.
@@ -159,5 +177,6 @@ Sanity checks before experiments:
 
 - Never modify the control network interface (the one holding the public IP used for ssh) on any node.
 - Shape only on the router's linkB VLAN interface. Never attach qdiscs to the physical port.
+- Kernel modules (Phase Q) load only on the router. Keep a recovery script that restores the HTB setup. If the router crashes, stop and report; don't keep reloading a broken module.
 - Find interfaces by IP, never by name. Scripts must be safe to rerun.
 - Don't run heavy simulator sweeps while testbed experiments run.

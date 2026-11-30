@@ -5,7 +5,9 @@
  * recomputed before every 64 KB chunk and every epoch (epoch_ms, default 10), and marked with
  * setsockopt(IP_TOS); with bands=fixed it keeps the band it got at op start, and with
  * bands=*_migrate a promotion moves the op's remaining chunks to a free connection.
- * Writes events_<job>.csv and jobs_<job>.csv to out. */
+ * Writes events_<job>.csv and jobs_<job>.csv to out. With trace=1 it also samples every op each
+ * millisecond (trace_<job>.csv: band, ATC keys from published / fresh-estimated / true values,
+ * TCP_INFO of its connections) and logs band changes (trace_events_<job>.csv), for stall attribution. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -13,7 +15,7 @@
 #include <linux/sockios.h>
 #include <math.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h>
+#include <linux/tcp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,11 +36,11 @@
 
 enum { S_READY, S_COMPUTE, S_WAIT_SYNC, S_WAIT_DATA, S_DONE };
 enum { E_SYNC, E_BATCH };
-enum { T_BUCKET, T_COMPUTE_DONE, T_BATCH_READY, T_EPOCH };
+enum { T_BUCKET, T_COMPUTE_DONE, T_BATCH_READY, T_EPOCH, T_SAMPLE };
 
 struct event {
   int kind, iter, n_total, n_done;
-  double unreleased, due, done_at, stall;
+  double unreleased, due, done_at, stall, due_true; /* due_true: sync due from the actual compute time */
 };
 #define RING 128
 
@@ -61,6 +63,7 @@ struct move_log {
  * sizes of unacked chunks. cw/ct: bytes written / total of the current chunk (header + payload). */
 struct conn {
   int fd, op, owner, ack_got, want_out;
+  uint32_t sport; /* local port, published so the controller can name the flow */
   uint32_t head, n, ring[RING];
   uint64_t cw, ct;
   uint8_t ack[ACK_BYTES];
@@ -74,7 +77,7 @@ struct timer {
 
 static struct {
   double job, A, T_c, N_iter, sigma, f_bwd, buckets, bucket_bytes, R, read_bytes, meta_bytes, Q, P,
-      q0, T_pre, seed, B, k, port, conns, notsent_lowat, epoch_ms;
+      q0, T_pre, seed, B, k, port, conns, notsent_lowat, epoch_ms, trace;
   char name[64], scenario[64], dst[64], comp_file[256], out[256], bands[16];
 } cfg = {.f_bwd = 0.6, .meta_bytes = 4096, .Q = 4, .P = 2, .q0 = -1, .T_pre = 0.005, .k = 2,
          .notsent_lowat = 131072, .epoch_ms = 10, .bands = "octile"};
@@ -89,13 +92,14 @@ static const struct key {
 #define STR(x) {#x, NULL, cfg.x, sizeof cfg.x}
     NUM(job), NUM(A), NUM(T_c), NUM(N_iter), NUM(sigma), NUM(f_bwd), NUM(buckets),
     NUM(bucket_bytes), NUM(R), NUM(read_bytes), NUM(meta_bytes), NUM(Q), NUM(P), NUM(q0),
-    NUM(T_pre), NUM(seed), NUM(B), NUM(k), NUM(port), NUM(conns), NUM(notsent_lowat), NUM(epoch_ms),
+    NUM(T_pre), NUM(seed), NUM(B), NUM(k), NUM(port), NUM(conns), NUM(notsent_lowat), NUM(epoch_ms), NUM(trace),
     STR(name), STR(scenario), STR(dst), STR(comp_file), STR(out), STR(bands),
 };
 
 static int policy, job, n_iter, has_data, fixed_bands, migrate;
 static const char *policy_name;
-static double *comp;
+static double *comp, *cum;
+static FILE *trace_f, *tev_f;
 static struct event *evs;
 static int n_ev;
 static struct op ops[MAXOPS];
@@ -251,12 +255,46 @@ static void set_tos(int ci, int band) {
   if (setsockopt(conns[ci].fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos) < 0) die("IP_TOS");
 }
 
+/* ---- tracing (trace=1) ---- */
+
+static const char *kind_names[] = {"coll", "meta", "read"};
+
+static struct tcp_info tcpinfo(int ci) {
+  struct tcp_info ti = {0};
+  socklen_t len = sizeof ti;
+  getsockopt(conns[ci].fd, IPPROTO_TCP, TCP_INFO, &ti, &len);
+  return ti;
+}
+
+static void tev(int i, const char *type, int from, int to, int cwnd) {
+  if (!tev_f) return;
+  const struct op *o = &ops[i];
+  fprintf(tev_f, "%s,%s,%d,%d,%.6f,%llu,%d,%d,%s,%s,%d,%d,%d\n", cfg.scenario, policy_name, (int)cfg.seed, job,
+          now(), (unsigned long long)o->id, o->ev, evs[o->ev].iter, kind_names[o->kind], type, from, to, cwnd);
+}
+
+/* Due time from the actual compute times (the simulator's due_oracle). */
+static double event_due_true(const struct event *e, double t) {
+  if (e->kind == E_SYNC) return e->due_true;
+  int m = c;
+  double tf = t;
+  if (state == S_COMPUTE) {
+    m = c + 1;
+    tf = iter_start + comp[c];
+  } else if (state == S_WAIT_SYNC) {
+    m = c + 1;
+  }
+  return tf + cum[e->iter] - cum[m] - cfg.T_pre;
+}
+
 /* Recompute op i's band and publish its key for the controller. A demotion (or, without
  * migration, any change) re-marks the op's connection in place; with migration a promotion is
  * left in want and carried out by try_migrate at a chunk boundary, so it never reorders.
  * refresh: re-read the remaining bytes of all ops of the same event first. */
 static void reband(int i, int refresh) {
   struct op *o = &ops[i];
+  struct slot *s = &shm->slot[job - 1][i];
+  double key = 0;
   int band;
   if (policy_ranked(policy)) {
     double t = now(), W = evs[o->ev].unreleased, thr[NBANDS - 1], p_bar;
@@ -268,19 +306,22 @@ static void reband(int i, int refresh) {
     struct opview v = {o->kind, cfg.A, W / cfg.B, event_due(&evs[o->ev], t) - o->lead,
                        o->rem / cfg.B, t};
     read_thresholds(thr, &p_bar);
-    double key = rank_key(policy, &v, p_bar, cfg.k);
-    struct slot *s = &shm->slot[job - 1][i];
-    s->key = key;
-    s->remaining = o->rem;
-    __atomic_store_n(&s->active, 1, __ATOMIC_RELEASE);
+    key = rank_key(policy, &v, p_bar, cfg.k);
     band = band_from_key(key, thr);
   } else {
     band = fixed_band(policy, o->kind);
   }
+  s->key = key;
+  s->remaining = o->rem;
+  s->band = band;
+  s->sport = o->conn >= 0 ? conns[o->conn].sport : 0;
+  s->op = (uint32_t)o->id;
+  __atomic_store_n(&s->active, 1, __ATOMIC_RELEASE);
   o->want = band;
   if (o->conn < 0 || o->band < 0 || band == o->band || fixed_bands || (migrate && band < o->band)) return;
   set_tos(o->conn, band);
   if (band > o->band) n_demote++; else n_promote++;
+  tev(i, band > o->band ? "demote" : "promote", o->band, band, -1);
   o->band = band;
 }
 
@@ -316,6 +357,7 @@ static int try_migrate(int i) {
   int nc = free_conn();
   if (nc < 0) {
     n_deferred++;
+    tev(i, "deferred", o->band, o->want, -1);
     return 0;
   }
   int oc = o->conn;
@@ -329,6 +371,7 @@ static int try_migrate(int i) {
   conns[nc].owner = conns[nc].op = i;
   o->conn = o->wconn = nc;
   o->moves++;
+  tev(i, "migrate", o->band, o->want, tev_f ? (int)tcpinfo(nc).tcpi_snd_cwnd : -1);
   o->band = o->want;
   set_tos(nc, o->band);
   n_migrate++;
@@ -406,6 +449,7 @@ static void assign(int i, int ci) {
   reband(i, 1);
   o->band = o->want;
   set_tos(ci, o->band);
+  tev(i, "start", -1, o->band, tev_f ? (int)tcpinfo(ci).tcpi_snd_cwnd : -1);
   send_more(ci);
 }
 
@@ -416,6 +460,7 @@ static void release_op(int e, int kind, double size, double lead) {
   ops[i] = (struct op){.used = 1, .kind = kind, .ev = e, .conn = -1, .band = -1,
                        .id = next_id++, .size = (uint64_t)size, .lead = lead, .rem = size};
   evs[e].unreleased -= size;
+  tev(i, "release", -1, -1, -1);
   int ci = free_conn();
   if (ci >= 0) {
     assign(i, ci);
@@ -431,7 +476,7 @@ static void try_start(void);
 static void sync_done(void);
 
 static int new_event(int kind, int iter, int n_total, double bytes) {
-  evs[n_ev] = (struct event){kind, iter, n_total, 0, bytes, 0, -1, 0};
+  evs[n_ev] = (struct event){kind, iter, n_total, 0, bytes, 0, -1, 0, 0};
   return n_ev++;
 }
 
@@ -465,6 +510,7 @@ static void compute(void) {
     int n = (int)cfg.buckets;
     sync_ev = new_event(E_SYNC, c, n, n * cfg.bucket_bytes);
     evs[sync_ev].due = s + cfg.T_c;
+    evs[sync_ev].due_true = s + T;
     for (int k = 0; k < n; k++)
       push(s + (1 - cfg.f_bwd) * T + (k + 1.0) / n * cfg.f_bwd * T, T_BUCKET, sync_ev, k);
   }
@@ -524,6 +570,7 @@ static void sync_done(void) {
 static void op_complete(int i) {
   int e = ops[i].ev, kind = ops[i].kind;
   double t = now();
+  tev(i, "done", ops[i].band, -1, -1);
   if (ops[i].moves) {
     static int cap;
     if (n_moves == cap) moves = realloc(moves, (cap = cap ? 2 * cap : 256) * sizeof *moves);
@@ -569,6 +616,45 @@ static void on_readable(int ci) {
   }
 }
 
+/* One trace row per active op: its band, its ATC key as published / recomputed now from the
+ * worker's estimates / recomputed now from true due times, and TCP_INFO of its connections. */
+static void sample_all(void) {
+  double t = now(), thr[NBANDS - 1], p_bar;
+  read_thresholds(thr, &p_bar);
+  uint64_t job_acked = 0;
+  for (int ci = 0; ci < n_conns; ci++) job_acked += tcpinfo(ci).tcpi_bytes_acked;
+  for (int i = 0; i < MAXOPS; i++)
+    if (ops[i].used) ops[i].rem = op_remaining(i);
+  for (int i = 0; i < MAXOPS; i++) {
+    struct op *o = &ops[i];
+    if (!o->used) continue;
+    const struct event *e = &evs[o->ev];
+    double W = e->unreleased;
+    for (int j = 0; j < MAXOPS; j++)
+      if (ops[j].used && ops[j].ev == o->ev) W += ops[j].rem;
+    struct opview v = {o->kind, cfg.A, W / cfg.B, event_due(e, t) - o->lead, o->rem / cfg.B, t};
+    double key_fresh = rank_key(policy, &v, p_bar, cfg.k);
+    v.due = event_due_true(e, t) - o->lead;
+    double key_true = rank_key(policy, &v, p_bar, cfg.k);
+    struct tcp_info w = {0};
+    if (o->conn >= 0) w = tcpinfo(o->conn);
+    uint64_t old_unacked = 0;
+    int n_old = 0;
+    for (int ci = 0; ci < n_conns; ci++)
+      if (conns[ci].owner == i && ci != o->wconn) {
+        struct tcp_info ti = tcpinfo(ci);
+        old_unacked += (uint64_t)ti.tcpi_unacked * ti.tcpi_snd_mss;
+        n_old++;
+      }
+    fprintf(trace_f, "%s,%s,%d,%d,%.6f,%llu,%d,%d,%s,%d,%d,%.6f,%.6f,%.6f,%.0f,%llu,%llu,%llu,%d,%u,%u,%u,%u,%u,%llu,%d,%llu\n",
+            cfg.scenario, policy_name, (int)cfg.seed, job, t, (unsigned long long)o->id, o->ev, e->iter,
+            kind_names[o->kind], o->band, o->want, shm->slot[job - 1][i].key, key_fresh, key_true, o->rem,
+            (unsigned long long)o->size, (unsigned long long)o->sent, (unsigned long long)o->acked, o->conn >= 0,
+            w.tcpi_snd_cwnd, w.tcpi_unacked, w.tcpi_ca_state, w.tcpi_notsent_bytes, w.tcpi_snd_mss,
+            (unsigned long long)old_unacked, n_old, (unsigned long long)job_acked);
+  }
+}
+
 static void fire(const struct timer *tm) {
   switch (tm->type) {
   case T_BUCKET:
@@ -583,6 +669,10 @@ static void fire(const struct timer *tm) {
   case T_EPOCH:
     reband_all();
     push(tm->t + epoch, T_EPOCH, 0, 0);
+    break;
+  case T_SAMPLE:
+    sample_all();
+    push(tm->t + 0.001, T_SAMPLE, 0, 0);
     break;
   }
 }
@@ -613,7 +703,10 @@ static void open_conns(void) {
     if (lowat > 0) setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
     if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) die("connect %s:%d", cfg.dst, (int)cfg.port);
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    conns[ci] = (struct conn){.fd = fd, .op = -1, .owner = -1};
+    struct sockaddr_in me;
+    socklen_t mlen = sizeof me;
+    if (getsockname(fd, (struct sockaddr *)&me, &mlen) < 0) die("getsockname");
+    conns[ci] = (struct conn){.fd = fd, .op = -1, .owner = -1, .sport = ntohs(me.sin_port)};
     struct epoll_event e = {.events = EPOLLIN, .data.u32 = ci};
     if (epoll_ctl(ep, EPOLL_CTL_ADD, fd, &e) < 0) die("epoll_ctl add");
   }
@@ -664,6 +757,18 @@ int main(int argc, char **argv) {
   migrate = strstr(cfg.bands, "migrate") != NULL;
   if (job < 1 || job > MAXJOBS || n_iter < 1 || cfg.B <= 0) die("config needs job 1..7, N_iter, B");
   load_comp();
+  cum = calloc(n_iter + 1, sizeof *cum);
+  for (int n = 0; n < n_iter; n++) cum[n + 1] = cum[n] + comp[n];
+  if (cfg.trace > 0) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/trace_%d.csv", cfg.out, job);
+    if (!(trace_f = fopen(path, "w"))) die("open %s", path);
+    fprintf(trace_f, "scenario,policy,seed,job,t,op,event,iter,kind,band,want,key_pub,key_fresh,key_true,rem,size,"
+                     "sent,acked,writing,cwnd,unacked,ca_state,notsent,mss,old_unacked,n_old,job_acked\n");
+    snprintf(path, sizeof path, "%s/trace_events_%d.csv", cfg.out, job);
+    if (!(tev_f = fopen(path, "w"))) die("open %s", path);
+    fprintf(tev_f, "scenario,policy,seed,job,t,op,event,iter,kind,type,from_band,to_band,cwnd\n");
+  }
   prctl(PR_SET_TIMERSLACK, 1UL);
 
   evs = calloc(2 * n_iter + 1, sizeof *evs);
@@ -692,6 +797,7 @@ int main(int argc, char **argv) {
   try_start();
   epoch = cfg.epoch_ms / 1000.0;
   push(epoch, T_EPOCH, 0, 0);
+  if (trace_f) push(0.001, T_SAMPLE, 0, 0);
 
   struct epoll_event evv[64];
   while (state != S_DONE) {
@@ -721,6 +827,7 @@ int main(int argc, char **argv) {
 
   for (int ci = 0; ci < n_conns; ci++) close(conns[ci].fd);
   write_csvs();
+  if (trace_f) fclose(trace_f), fclose(tev_f);
   fprintf(stderr, "worker %d (%s): %d iters, finish %.3f s, wasted %.3f accel-s (coll %.3f, data %.3f), "
           "%llu ops, mid-op band changes: %llu demotions, %llu in-place promotions, %llu migrations "
           "(%llu deferred, no free connection)\n", job, cfg.name, c, finish, cfg.A * (coll_stall + data_stall),

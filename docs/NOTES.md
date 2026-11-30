@@ -5,7 +5,7 @@ A running log, one entry per phase. Plain language, for the presentation and fin
 ## Starting point (midterm, Nov 10)
 
 The simulator, 11 policies, the brute-force optimum and experiments E0 to E3 are done (see `results/SUMMARY.md`). Main results:
-- When size and value disagree (E1a), size-based scheduling (srpt) is barely better than fair sharing. Policies that prioritise the high-accelerator collective get within 3% of the floor.
+- When size and value disagree (E1a), size-based scheduling (srpt) is barely better than fair sharing. Policies that prioritise the high-accelerator collective get within 3% of the minimum stall.
 - When the high-value traffic is data, not collectives (E2-value), static class priority backfires: it wastes 4.9x what fair sharing wastes. ATC is the best non-oracle policy, at 0.83x fair.
 - Against the exact optimum on small static instances (E3), ATC averages 1.20x OPT. EDF averages 1.91x and fair sharing 14.5x.
 
@@ -108,7 +108,7 @@ That is "minimum rate per job, priority by band for the excess."
 - *Byte scaling* is 0.1 (1 Gbps testbed vs the simulator's 10 Gbps), so metadata becomes 410 B. Compute times, A, Q and P are unchanged.
 
 **Results (seed 0):**
-- *Collective-only job alone:* every policy wastes 33.7-34.4 accel-s against a floor of 32.0 (5-7% above). That is 10.7 ms per last bucket instead of the ideal 10.0 ms; usable goodput is ~934 Mbps, not 1000. Alone, all policies are the same, as they should be.
+- *Collective-only job alone:* every policy wastes 33.7-34.4 accel-s against a minimum stall of 32.0 (5-7% above). That is 10.7 ms per last bucket instead of the ideal 10.0 ms; usable goodput is ~934 Mbps, not 1000. Alone, all policies are the same, as they should be.
 - *Bytes land where they should:* under static_qos, the router's per-class payload matches the expected op bytes exactly: 800,006,400 B of buckets in (job 1, band 0), 169,548 B of metadata in (job 2, band 1), 497,525,472 B of reads in (job 2, band 2).
 - *Quick 2-job run (E2-value):* fair 59.1, static_qos 254.7, srpt 93.8, edf 528.4, atc 385.7. The simulator on the same config gives fair_job 34.7, static_qos 176.9, edf 169.8 and atc 30.5. static_qos and edf starve the high-value data job on both, which matches the midterm finding. But atc does far worse on the testbed than in the simulator, for the reason below.
 
@@ -158,7 +158,7 @@ So setsockopt already re-marks everything not yet handed to the NIC. eBPF markin
 
 **Results (wasted accel-s, testbed / simulator, mean of 5 seeds):**
 
-| scenario (floor) | fair (fair_job) | static_qos | srpt | edf | atc |
+| scenario (minimum stall) | fair (fair_job) | static_qos | srpt | edf | atc |
 |---|---|---|---|---|---|
 | E0 coll alone (34.3) | 35.3 / 34.3 | 35.9 / 34.3 | 36.1 / 34.3 | 36.3 / 34.3 | 35.7 / 34.3 |
 | E0 both alone (13.7) | 14.1 / 13.7 | 14.3 / 13.7 | 14.4 / 13.7 | 14.3 / 13.7 | 14.3 / 13.7 |
@@ -182,3 +182,80 @@ So setsockopt already re-marks everything not yet handed to the NIC. eBPF markin
 **Gap from testbed to simulator** grows with contention. It is 2-6% alone, 3-7% for fair, 5-28% for static_qos, and up to 40-60% for atc (E1a, E2-value), whose bands move most.
 
 **Problems:** none in the runs themselves (175/175, no errors). From now on, long sweeps are launched detached (`setsid nohup`), so they survive an editor disconnect.
+
+## Stall attribution: why the data job stalls under atc (after T3)
+
+**What:** We traced E2-value under atc (T3 settings, 5 seeds). Every millisecond the workers logged:
+- each op's band;
+- its ATC key three ways: as last published to the controller, recomputed now from the worker's estimates, and recomputed now from the true (actual) compute times;
+- TCP_INFO of its connections.
+
+Band changes and migrations were logged as events. For every stalled batch of the data job D (181 of 1,990 batches, 9.1%), we classified each millisecond from the batch's release to its completion. Categories may overlap. Script: `tb/stall_attr.py`; output: `results/testbed/T3_attr/attribution.md`; trace: `trace.csv.gz` and `trace_events.csv` in the same folder. Tracing barely changes the results (atc D 16.5 / C 38.7 vs 15.2 / 38.6 in T3).
+
+**Where the stall comes from:**
+- *54% of D's stall time is the T_pre tail.* The batch finished late, so its 5 ms preprocessing also falls inside the stall. The cause is earlier, while the batch was still in transfer.
+- *During the batch's pre-stall window*, D's slowest op is held behind C:
+  - *Promotion that cannot happen: 43% of the time.* The policy wants to move D's op up, but the move hasn't been carried out. In 94% of these samples, the op has already written every chunk into its socket: a 312.5 KB read is only 5 chunks. Migration can only move chunks that haven't been written yet, so these reads keep the band they started in for the rest of their life. Pending episodes last 17 ms (median), 45 ms (p90).
+  - *Policy: 31%.* All three rankings (published, fresh estimate, true values) agree that C should go first. D then runs at its fairness floor (median 11.6 MB/s; the floor is 11.7). This is ATC's own choice, and not necessarily a bug.
+  - *Router backlog: 24%.* A migrated op still has sent-but-unacked data on the old, lower-band connection.
+  - *Smaller causes:* TCP blockage (recovery, or a cwnd below the path BDP) 5%, stale controller cut points 3%, estimate error (estimated vs true due times) 1%. A new connection's cwnd at migration is warm: median 84 packets, against a path BDP of about 32.
+  - *Unresolved: 14%,* mostly time when no C op is active and D is simply transferring alone.
+- *During the stall itself* (45% of stall time): D transferring alone 22%, backlog 11%, blocked promotion 11%, TCP 2%.
+
+**Meaning:**
+- About two thirds of the classified pre-stall delay is associated with blocked promotions (43%) or packets stranded on old connections (24%). Both are mechanical: migrate on promotion can't promote an op whose bytes are already in the kernel, and it leaves data behind in a low-band queue. The qdisc experiment (Phase Q) will determine how much of this is actually recoverable.
+- Estimates and controller staleness hardly matter (≤ 3%).
+- The 31% "policy" share is ATC's own choice to serve C first, not necessarily a bug.
+
+**Related work on reordering.** We reproduce and quantify the cost of mid-flow priority changes; we did not discover it.
+- *PIAS* (Bai et al., NSDI 2015) only ever demotes flows, as they send more bytes, across switch priority queues. Demotion keeps packet order and promotion breaks it, which is why PIAS avoids promotion.
+- *pCoflow* (Hernandez Benet et al., arXiv 2020) shows that changing coflow priorities at end hosts, without accounting for packets already in flight, reorders packets under multi-level strict-priority queues and hurts congestion control. It fixes this in the network with a single PIFO-style queue that tracks each flow's packet history.
+- *STORM* (Wu et al., SIGCOMM 2026) schedules RDMA traffic inside the NIC, using only NIC-visible signals: remaining request size and queue backlog. Only an abstract-level summary was available to us, so how it treats reordering is unverified.
+- *What this project adds:* measured numbers for an AI-traffic workload on a real HTB testbed. In-place re-banding gives ~20k retransmits per run and 150 accel-s wasted. Promotion by migration brings that down to ~400 retransmits, but small ops can't be promoted at all, and a migrated op's leftover data on the old connection still delays it (60% of the collective job's stall, 24% of the data job's pre-stall window).
+
+## Phase Q: per-flow priority qdisc (in progress: E2-value done)
+
+**What:** A Linux kernel module, `sch_atcq` (`tb/kmod/sch_atcq.c`), that replaces HTB's priority queues on the router, under a TBF parent that still shapes to 1 Gbps. Nothing else changed: policies, ATC, 10 ms epoch, window clamp, worker B = 934 Mbps. Workers now re-band in place, with no migration. Spec: `docs/QDISC_SPEC.md`.
+
+**Concepts:**
+- *A qdisc* holds packets waiting to leave an interface. It has three hooks:
+  - *enqueue:* store a packet, or drop it if full;
+  - *dequeue:* choose and return the next packet to send;
+  - *peek:* look at the next packet without taking it. TBF peeks to check it has enough tokens; the kernel's helper dequeues the packet and sets it aside, so at most one packet (~12 µs) has already been chosen when a band changes.
+- *Per-flow FIFOs:* every connection has its own queue. A flow's band is a property of the flow, not of a queue, so changing it moves all of the flow's queued packets at once, and they stay in order.
+- *Dequeue order:* first, any job owed its fairness floor (credit at α·rate / active jobs); otherwise the best band, round-robin by job and then by flow. It always sends the chosen flow's oldest packet (pFabric's rule).
+- *Two band sources:*
+  - *in-band:* the band of the flow's newest packet;
+  - *out-of-band:* a controller pushes (flow, band, generation) updates through a router agent over the control network, every 10 ms epoch.
+
+**Problems found while building (all fixed):**
+- A flow's job was taken from its first packet, the SYN, which is unmarked, so every flow was "job 0" and no floors applied. Now the first marked packet sets the job.
+- Unmarked traffic (iperf3's control connection) was starved by strict priority. It now gets a small fixed guarantee, like HTB's default class.
+- Without a per-flow limit, one TCP flow filled a 15 MB queue and became receive-window limited (636 Mbps). A 256-packet per-flow limit fixed it (954 Mbps).
+- Two measurement fixes: controller ack times were quantized to the epoch, and the router's latency histogram mixed promotions with demotions.
+
+**Validation** (`results/testbed/Q/validate/tables.md`):
+- Capacity is 954 Mbps for one flow, against 934 on HTB: TBF wastes less than HTB.
+- Per-job sharing 477/477, the low-band job held at its floor (95 Mbps), and one job gets the whole link.
+- A single out-of-band write promoted a starved flow from its floor to half the link, with no new marks; its first queued packet left 4.5 µs after the write.
+- Rapid re-banding: 5,852 retransmits and 5,451 duplicate-data reports (DSACKs) on HTB, against 68 and 0 on the qdisc.
+
+**E2-value results** (5 seeds; `results/testbed/Q/E2_value.md`):
+
+| policy | HTB + migrate (T3) | qdisc in-band | qdisc out-of-band | simulator (934 Mbps) |
+|---|---|---|---|---|
+| fair | 42.4 | 39.3 | 39.2 | 41.3 (fair_job) |
+| static_qos | 236.6 | 208.7 | 211.0 | 212.7 |
+| atc | 53.8 (C 38.6 / D 15.2) | 40.8 (C 37.0 / D 3.8) | 89.1 (C 36.9 / D 52.2) | 33.9 (C 33.9 / D 0) |
+
+Paired difference atc − fair, same seed: +11.5 on HTB, **+1.5 in-band**, +49.8 out-of-band, −7.4 in the simulator.
+
+**What it means so far:**
+- *In-band, the qdisc recovers about half of atc's gap.* Paired with fair, atc went from +11.5 to +1.5 (the simulator is −7.4), and the data job's stall fell from 15.2 to 3.8. Retransmits fell from 451 to 19 per run. atc still doesn't beat fair, as it does in the simulator.
+- *Out-of-band is much worse for the data job* (52.2). The likely reason: updates arrive only once per 10 ms epoch, while a data-job read lasts about 3 ms. A reused connection keeps its previous op's band until the next update, which is often after the read is done. In-band, the worker's own marks take effect on the next packet. Not yet measured; the planned attribution rerun on the qdisc will check it.
+- *fair and static_qos are slightly better on the qdisc* (39.3 vs 42.4), consistent with its ~2% higher capacity. So "fair on the qdisc matches T3 fair" holds only to within about 7%, not within noise.
+
+**Positioning:**
+- *pFabric:* fine-grained priority carried in each packet; the switch serves the highest-priority packet, and the flow's head packet goes first to avoid reordering.
+- *pCoflow:* changing coflow priorities without reordering, using one PIFO-style queue that keeps packet history.
+- *Ours:* priorities that change during a transfer, enforced at a real Linux router, either from packet marks or from controller updates pushed to the router, and evaluated against an accelerator-progress objective on real TCP.

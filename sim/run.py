@@ -192,8 +192,8 @@ def scenario_section(scen, names, df, policies, rho):
     m, s = g.mean(), g.std()
     floor = m['floor'].iloc[0]
     ref, ref_x = m.loc['fair_flow', 'wasted'], m.loc['fair_flow', 'wasted'] - floor
-    header = ['policy', 'wasted accel-s (mean ± std)', 'norm. to fair_flow', 'above floor',
-              'above floor norm.', 'collective', 'data'] + [f'job {n}' for n in names]
+    header = ['policy', 'wasted accel-s (mean ± std)', 'norm. to fair_flow', 'above min. stall',
+              'above min. stall norm.', 'collective', 'data'] + [f'job {n}' for n in names]
     rows = []
     for p in policies:
         x = m.loc[p, 'wasted'] - floor
@@ -203,7 +203,7 @@ def scenario_section(scen, names, df, policies, rho):
                      f"{m.loc[p, 'coll']:.3f}", f"{m.loc[p, 'data']:.3f}"]
                     + [f"{m.loc[p, f'w_{n}']:.3f}" for n in names])
     return (f'### {scen} (jobs: {", ".join(names)})\n\nrho = {rho:.3f}  \n'
-            f'minimum possible stall (last-bucket floor): {floor:.3f} accel-s\n\n' + md_table(header, rows))
+            f'minimum stall (last bucket's transfer time): {floor:.3f} accel-s\n\n' + md_table(header, rows))
 
 
 def run_static_exp(cfg, policies, out_raw):
