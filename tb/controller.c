@@ -9,7 +9,8 @@
  * With agent=, each epoch it also computes every op's band (from the new cut points for ranked
  * policies, the worker's fixed band otherwise) and sends the router agent one UDP datagram of
  * updates "<src> <dst> <sport> <dport> <band> <gen>" for flows whose band or op changed, each
- * with a new generation. log= gets one row per datagram: seq, updates, send and ack time (s).
+ * with a new generation. log= gets one row per datagram: seq, updates, send and ack time (s);
+ * ulog= (optional) one row per update: send time, sport, op id, band, generation.
  * Runs until SIGTERM/SIGINT. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -60,7 +61,7 @@ static int agent_fd = -1, ranked;
 static struct sockaddr_in agent;
 static const char *src_ip, *dst_ip;
 static unsigned dport;
-static FILE *log_f;
+static FILE *log_f, *ulog_f;
 static uint64_t start, gen;
 static uint32_t seq;
 static int16_t last_band[65536];
@@ -94,6 +95,9 @@ static void push_updates(struct shm *s, int njobs) {
       last_op[sl->sport] = sl->op;
       len += snprintf(buf + len, sizeof buf - len, "%s %s %u %u %d %llu\n", src_ip, dst_ip, sl->sport, dport, band,
                       (unsigned long long)++gen);
+      if (ulog_f)
+        fprintf(ulog_f, "%.6f,%u,%u,%d,%llu\n", (double)(int64_t)(now_ns() - start) / 1e9, sl->sport, sl->op, band,
+                (unsigned long long)gen);
       n++;
     }
   if (n) {
@@ -138,6 +142,8 @@ int main(int argc, char **argv) {
       return 1;
     }
     fprintf(log_f, "seq,updates,t_send,t_ack\n");
+    const char *ul = arg(argc, argv, "ulog", NULL);
+    if (ul && (ulog_f = fopen(ul, "w"))) fprintf(ulog_f, "t_send,sport,op,band,gen\n");
     memset(last_band, -1, sizeof last_band);
   }
   struct sigaction sa = {.sa_handler = on_signal};
@@ -198,6 +204,7 @@ int main(int argc, char **argv) {
     usleep(50000);
     drain_acks();
     fclose(log_f);
+    if (ulog_f) fclose(ulog_f);
     fprintf(stderr, "controller: %u update datagrams, %llu updates\n", seq, (unsigned long long)gen);
   }
   shm_unlink(SHM_NAME);

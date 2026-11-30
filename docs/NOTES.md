@@ -213,47 +213,70 @@ Band changes and migrations were logged as events. For every stalled batch of th
 - *STORM* (Wu et al., SIGCOMM 2026) schedules RDMA traffic inside the NIC, using only NIC-visible signals: remaining request size and queue backlog. Only an abstract-level summary was available to us, so how it treats reordering is unverified.
 - *What this project adds:* measured numbers for an AI-traffic workload on a real HTB testbed. In-place re-banding gives ~20k retransmits per run and 150 accel-s wasted. Promotion by migration brings that down to ~400 retransmits, but small ops can't be promoted at all, and a migrated op's leftover data on the old connection still delays it (60% of the collective job's stall, 24% of the data job's pre-stall window).
 
-## Phase Q: per-flow priority qdisc (in progress: E2-value done)
+## Phase Q: per-flow priority qdisc
 
-**What:** A Linux kernel module, `sch_atcq` (`tb/kmod/sch_atcq.c`), that replaces HTB's priority queues on the router, under a TBF parent that still shapes to 1 Gbps. Nothing else changed: policies, ATC, 10 ms epoch, window clamp, worker B = 934 Mbps. Workers now re-band in place, with no migration. Spec: `docs/QDISC_SPEC.md`.
+**What:** A Linux kernel module, `sch_atcq` (`tb/kmod/sch_atcq.c`), that replaces HTB's priority queues on the router, under a TBF parent that does the shaping. Nothing about the policies changed: same five policies, ATC index, 10 ms epoch, window clamp, worker B = 934 Mbps. Workers re-band in place, with no migration. Spec: `docs/QDISC_SPEC.md`. Hypothesis from T3: the testbed's gap from the simulator grows with how often bands move, so a qdisc that makes band changes free should shrink atc's gap without hurting the other policies.
 
 **Concepts:**
 - *A qdisc* holds packets waiting to leave an interface. It has three hooks:
   - *enqueue:* store a packet, or drop it if full;
   - *dequeue:* choose and return the next packet to send;
   - *peek:* look at the next packet without taking it. TBF peeks to check it has enough tokens; the kernel's helper dequeues the packet and sets it aside, so at most one packet (~12 µs) has already been chosen when a band changes.
-- *Per-flow FIFOs:* every connection has its own queue. A flow's band is a property of the flow, not of a queue, so changing it moves all of the flow's queued packets at once, and they stay in order.
+- *Per-flow FIFOs:* every connection has its own queue. A flow's band is a property of the flow, not of a queue, so changing it moves all of the flow's queued packets at once, and they stay in order. Promotion becomes free: no reordering, no stranded packets.
 - *Dequeue order:* first, any job owed its fairness floor (credit at α·rate / active jobs); otherwise the best band, round-robin by job and then by flow. It always sends the chosen flow's oldest packet (pFabric's rule).
 - *Two band sources:*
   - *in-band:* the band of the flow's newest packet;
-  - *out-of-band:* a controller pushes (flow, band, generation) updates through a router agent over the control network, every 10 ms epoch.
+  - *out-of-band:* the controller pushes (flow, band, generation) updates through a router agent over the control network, once per 10 ms epoch.
 
-**Problems found while building (all fixed):**
+**Problems found while building (fixed):**
 - A flow's job was taken from its first packet, the SYN, which is unmarked, so every flow was "job 0" and no floors applied. Now the first marked packet sets the job.
 - Unmarked traffic (iperf3's control connection) was starved by strict priority. It now gets a small fixed guarantee, like HTB's default class.
 - Without a per-flow limit, one TCP flow filled a 15 MB queue and became receive-window limited (636 Mbps). A 256-packet per-flow limit fixed it (954 Mbps).
-- Two measurement fixes: controller ack times were quantized to the epoch, and the router's latency histogram mixed promotions with demotions.
+- Measurement fixes: controller ack times were quantized to the epoch, and the router's latency histogram mixed promotions with demotions.
 
 **Validation** (`results/testbed/Q/validate/tables.md`):
-- Capacity is 954 Mbps for one flow, against 934 on HTB: TBF wastes less than HTB.
-- Per-job sharing 477/477, the low-band job held at its floor (95 Mbps), and one job gets the whole link.
+- Per-job sharing 477/477; the low-band job held at its floor (95 Mbps); one job gets the whole link.
 - A single out-of-band write promoted a starved flow from its floor to half the link, with no new marks; its first queued packet left 4.5 µs after the write.
-- Rapid re-banding: 5,852 retransmits and 5,451 duplicate-data reports (DSACKs) on HTB, against 68 and 0 on the qdisc.
+- Rapid re-banding: 5,852 retransmits and 5,451 DSACKs on HTB, against 68 and 0 on the qdisc.
 
-**E2-value results** (5 seeds; `results/testbed/Q/E2_value.md`):
+**Capacity calibration:** TBF at 1 Gbps gave 954 Mbps, about 2% more than HTB's 934, which made every policy look better (fair 42.4 → 39.3 in E2-value). TBF at 979 Mbit gives 934.3 Mbps, matching the 934 reference used by the workers and the simulator. It's frozen in all configs (`testbed/TESTBED.md`). The 1 Gbps runs are kept as a separate experiment.
 
-| policy | HTB + migrate (T3) | qdisc in-band | qdisc out-of-band | simulator (934 Mbps) |
-|---|---|---|---|---|
-| fair | 42.4 | 39.3 | 39.2 | 41.3 (fair_job) |
-| static_qos | 236.6 | 208.7 | 211.0 | 212.7 |
-| atc | 53.8 (C 38.6 / D 15.2) | 40.8 (C 37.0 / D 3.8) | 89.1 (C 36.9 / D 52.2) | 33.9 (C 33.9 / D 0) |
+**Results at matched capacity, in-band** (wasted accel-s, mean of 5 seeds; qdisc / HTB + migrate (T3) / simulator at 934 Mbps; tables in `results/testbed/Q/<scenario>_matched.md`):
 
-Paired difference atc − fair, same seed: +11.5 on HTB, **+1.5 in-band**, +49.8 out-of-band, −7.4 in the simulator.
+| scenario | fair (fair_job) | static_qos | srpt | edf | atc |
+|---|---|---|---|---|---|
+| E0 mix | 39.6 / 41.8 / 40.4 | 35.0 / 37.0 / 35.3 | 40.3 / 42.3 / 41.4 | 39.0 / 42.0 / 35.3 | 38.9 / 41.5 / 35.3 |
+| E1a | 191.6 / 202.8 / 191.3 | 81.2 / 89.7 / 78.8 | 299.3 / 312.8 / 301.1 | 81.5 / 99.3 / 81.0 | 104.7 / 112.9 / 80.6 |
+| E2-value | 41.4 / 42.4 / 41.3 | 222.2 / 236.6 / 212.7 | 41.8 / 44.5 / 42.0 | 110.7 / 115.9 / 206.3 | 45.5 / 53.8 / 33.9 |
 
-**What it means so far:**
-- *In-band, the qdisc recovers about half of atc's gap.* Paired with fair, atc went from +11.5 to +1.5 (the simulator is −7.4), and the data job's stall fell from 15.2 to 3.8. Retransmits fell from 451 to 19 per run. atc still doesn't beat fair, as it does in the simulator.
-- *Out-of-band is much worse for the data job* (52.2). The likely reason: updates arrive only once per 10 ms epoch, while a data-job read lasts about 3 ms. A reused connection keeps its previous op's band until the next update, which is often after the read is done. In-band, the worker's own marks take effect on the next packet. Not yet measured; the planned attribution rerun on the qdisc will check it.
-- *fair and static_qos are slightly better on the qdisc* (39.3 vs 42.4), consistent with its ~2% higher capacity. So "fair on the qdisc matches T3 fair" holds only to within about 7%, not within noise.
+Paired difference atc − fair (same seed): E2-value +4.1 on the qdisc, +11.5 on HTB, −7.4 in the simulator; E1a −86.9, −90.0 and −110.7; E0 mix −0.8, −0.3 and −5.1. Retransmits per run fell for every dynamic policy (E2-value atc 451 → 21; E1a edf 1,074 → 12).
+
+**E2-value at 1 Gbps, including out-of-band** (`results/testbed/Q/E2_value_1gbps.md`): fair 39.3; atc in-band 40.8 (paired +1.5); **atc out-of-band 36.0 ± 0.3, paired −3.3 (range −3.5 to −2.6), with the data job's stall essentially gone (0.07)**. This is the only configuration where atc beats fair on the testbed, in every seed. The simulator's paired difference is −7.4. Out-of-band was not run at matched capacity.
+
+**The out-of-band check (E2-value, 1 Gbps):**
+- The first out-of-band runs were bad (atc 89.1) because of a bug: once an op had handed all its chunks to the socket, the worker published port 0 for it, so the controller never updated most of the data job's reads (only 140 of 1,990 ops were ever updated). Fixed by publishing the op's latest connection. Those runs are kept as `Q_E2_oob_bug`.
+- With the fix, periodic updates still leave reads stale at their start. 99.6% of the data job's reads start on a reused connection with the band of the previous op, and 65% start with a band that differs from the one the worker assigned. They run with that inherited band for a median 4.8 ms, until the next epoch's update. 93% get their correction before they finish. In this scenario the cost is almost nothing: 5 stalled batches, 15 ms of stall in total over 5 seeds.
+- This is a limitation of *periodic* out-of-band updates, not of out-of-band signalling in general. Two quantities are separate:
+  - *Propagation latency* is fast: 0.21 ms from the controller's send to the agent's ack (median; p99 0.44 ms). The agent applies an update in 21 µs, and the router dequeues the promoted flow within 64 µs in 80% of cases.
+  - *Freshness* is the limit: a new op on a reused connection waits up to one epoch (10 ms) for its band.
+- A second issue, reported but not fixed: the module's idle-flow timeout never frees a flow on its own lookup, so a reused connection keeps its old flow state even after a long idle period. In-band mode is unaffected, since every packet carries the band.
+- *Future work:* event-triggered updates, sent when an op starts and when it is re-banded, with per-connection generations, would remove the freshness gap without per-packet marking.
+
+**What's left of atc's gap, in-band at matched capacity** (stall attribution on traced runs, `results/testbed/Q_matched_attr/attribution.md`):
+- *The data job:* it now stalls in 3.1% of batches (was 9.1% on HTB + migrate). Of its pre-stall delay:
+  - *43%:* a promotion the worker decided that never reaches the router. All of these ops have already written every chunk into the socket. The worker re-marks a socket only while the op is still writing, so the qdisc never sees a newly marked packet. It's the in-band counterpart of the out-of-band publish bug: a mechanical limit of in-band signalling for small ops, not of the qdisc. It is not fixed, since the implementation is frozen.
+  - *26%:* ATC's own choice to serve the collective first (the data job then runs at its floor, median 11.6 MB/s).
+  - *Smaller causes:* the data job alone and still transferring 17%, stale controller cut points 5%, estimate error 2%, TCP blockage 1%. Stranded packets are gone (0%).
+- *The collective job:* it stalls 5.7 ms more per iteration than in the simulator (testbed worse in 65% of iterations). During its stall windows:
+  - for 31% of the time the data job was in a better band (ATC choosing D);
+  - for 26% D was active but behind C (only D's floor competes);
+  - for 43% D wasn't active at all. That last part is transport overhead the fluid model doesn't have: ack round trips, per-chunk acks, TCP dynamics.
+
+**What it means:**
+- *The hypothesis holds.* With band changes free, every policy moved toward the simulator, none got worse, and retransmits collapsed. In E1a, fair, static_qos, srpt and edf now land within 0.3–2.4 accel-s of the simulator (they were 11–18 above it on HTB).
+- *atc's gap shrank the most but remains the largest* (E2-value 19.9 → 11.6 above the simulator; E1a 32.3 → 24.2; E0 mix 6.2 → 3.6). At matched capacity in-band, atc still trails fair in E2-value (+4.1). The measured reason is that in-band signalling can't promote an op whose bytes are already in the kernel.
+- *Out-of-band, with the publish bug fixed, atc beats fair* in E2-value at 1 Gbps (−3.3 per seed). That's the closest the testbed has come to the simulator's −7.4.
+- *What remains is about how a priority reaches the router, not ATC itself.* Estimates and controller staleness barely matter (≤ 5%). The rest is ATC's own choices plus transport overhead.
 
 **Positioning:**
 - *pFabric:* fine-grained priority carried in each packet; the switch serves the highest-priority packet, and the flow's head packet goes first to avoid reordering.

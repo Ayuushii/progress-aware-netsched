@@ -1,6 +1,9 @@
 """Stall attribution for the data job (job 2) from a trace=1 testbed run (E2-value, atc).
 
-Usage: python3 tb/stall_attr.py <exp dir>      e.g. python3 tb/stall_attr.py results/testbed/T3_attr
+Usage: python3 tb/stall_attr.py <exp dir> [simulator events.csv]
+  e.g. python3 tb/stall_attr.py results/testbed/T3_attr results/raw/T3/events.csv
+With the simulator's events (same scaled config and compute samples), it also compares C's per-iteration
+stall with the simulator's and splits C's stall windows by what D was doing.
 
 For every stalled D batch, each 1 ms trace sample is classified (overlap allowed):
   backlog    an op of the batch has sent-but-unacked bytes on a connection it migrated away from
@@ -99,6 +102,41 @@ def main():
     if len(mig):
         print(f'D migrations: {len(mig)}; new connection cwnd at migration: median {mig.cwnd.median():.0f}, '
               f'min {mig.cwnd.min()}, 10th pct {mig.cwnd.quantile(0.1):.0f} packets (path BDP ~32)')
+    if len(sys.argv) > 2:
+        c_gap(tr, ev, pd.read_csv(sys.argv[2]))
+
+
+def c_gap(tr, ev, sim_ev):
+    """C's sync stalls vs the simulator's, and what D was doing during C's stall windows."""
+    t = ev[(ev.job == 1) & (ev.type == 'sync')]
+    s = sim_ev[(sim_ev.scenario == 'E2_value') & (sim_ev.policy == 'atc') & (sim_ev.job == 0) & (sim_ev.type == 'sync')]
+    m = t.merge(s[['seed', 'iter', 'stall']], on=['seed', 'iter'], suffixes=('', '_sim'))
+    print(f'\nC (collective) stall: testbed {1e3 * m.stall.sum():.0f} ms, simulator {1e3 * m.stall_sim.sum():.0f} ms over '
+          f'{len(m)} iterations; mean excess per iteration {1e3 * (m.stall - m.stall_sim).mean():.2f} ms; '
+          f'testbed worse in {100 * (m.stall > m.stall_sim).mean():.0f}% of iterations')
+    tr = tr.assign(k=lambda x: (x.t * 1000).round().astype(int))
+    d = tr[(tr.job == 2) & (tr.band >= 0)].groupby(['seed', 'k']).band.min().rename('d_best')
+    c = tr[(tr.job == 1) & (tr.band >= 0)].groupby(['seed', 'k']).band.max().rename('c_worst')
+    g = pd.concat([c, d], axis=1)
+    counts = {'D in a better band than C': 0, 'D active, behind C (floor share only)': 0, 'no D op active': 0}
+    total = 0
+    for r in m.itertuples():
+        ks = range(int(round(1e3 * (r.completion - r.stall))), int(round(1e3 * r.completion)))
+        for k in ks:
+            if (r.seed, k) not in g.index:
+                continue
+            x = g.loc[(r.seed, k)]
+            total += 1
+            if x.d_best != x.d_best:
+                counts['no D op active'] += 1
+            elif x.d_best < x.c_worst:
+                counts['D in a better band than C'] += 1
+            else:
+                counts['D active, behind C (floor share only)'] += 1
+    print('| during C stall windows | ms | share |')
+    print('|---|---|---|')
+    for name, v in counts.items():
+        print(f'| {name} | {v} | {100 * v / max(total, 1):.1f}% |')
 
 
 if __name__ == '__main__':

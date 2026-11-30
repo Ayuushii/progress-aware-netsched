@@ -153,6 +153,8 @@ Full spec: `docs/QDISC_SPEC.md`. A mechanism experiment, not a policy change. HT
   - Then E1a and E0 mix with all five policies.
   - Then repeat the D stall attribution on the qdisc.
 - Report paired per-seed differences against fair, and promotion latency per mode.
+- Done (Nov 30). TBF is calibrated to 979 Mbit (934 Mbps goodput, matching HTB), frozen in `tb/conf/*/scenario.conf`; the 1 Gbps runs are kept separately. Matched-capacity runs are in-band (E2-value, E1a, E0 mix); out-of-band was run at 1 Gbps (E2-value). Results and known limitations: `docs/NOTES.md`, `results/testbed/Q/`.
+- **Implementation frozen after Phase Q** (Dec 3 presentation): no new policies, kernel features or tuning.
 
 ### Phase T4 (optional): eBPF DSCP marking
 

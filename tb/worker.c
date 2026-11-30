@@ -7,7 +7,8 @@
  * bands=*_migrate a promotion moves the op's remaining chunks to a free connection.
  * Writes events_<job>.csv and jobs_<job>.csv to out. With trace=1 it also samples every op each
  * millisecond (trace_<job>.csv: band, ATC keys from published / fresh-estimated / true values,
- * TCP_INFO of its connections) and logs band changes (trace_events_<job>.csv), for stall attribution. */
+ * TCP_INFO of its connections) and logs band changes (trace_events_<job>.csv), for stall attribution;
+ * trace=2 logs only the events. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -269,8 +270,10 @@ static struct tcp_info tcpinfo(int ci) {
 static void tev(int i, const char *type, int from, int to, int cwnd) {
   if (!tev_f) return;
   const struct op *o = &ops[i];
-  fprintf(tev_f, "%s,%s,%d,%d,%.6f,%llu,%d,%d,%s,%s,%d,%d,%d\n", cfg.scenario, policy_name, (int)cfg.seed, job,
-          now(), (unsigned long long)o->id, o->ev, evs[o->ev].iter, kind_names[o->kind], type, from, to, cwnd);
+  int ci = o->conn >= 0 ? o->conn : o->wconn;
+  fprintf(tev_f, "%s,%s,%d,%d,%.6f,%llu,%d,%d,%s,%s,%d,%d,%d,%u\n", cfg.scenario, policy_name, (int)cfg.seed, job,
+          now(), (unsigned long long)o->id, o->ev, evs[o->ev].iter, kind_names[o->kind], type, from, to, cwnd,
+          ci >= 0 ? conns[ci].sport : 0);
 }
 
 /* Due time from the actual compute times (the simulator's due_oracle). */
@@ -314,7 +317,7 @@ static void reband(int i, int refresh) {
   s->key = key;
   s->remaining = o->rem;
   s->band = band;
-  s->sport = o->conn >= 0 ? conns[o->conn].sport : 0;
+  s->sport = o->wconn >= 0 ? conns[o->wconn].sport : 0; /* the flow its remaining bytes are on */
   s->op = (uint32_t)o->id;
   __atomic_store_n(&s->active, 1, __ATOMIC_RELEASE);
   o->want = band;
@@ -457,7 +460,7 @@ static void release_op(int e, int kind, double size, double lead) {
   int i = 0;
   while (i < MAXOPS && ops[i].used) i++;
   if (i == MAXOPS) die("more than %d active ops", MAXOPS);
-  ops[i] = (struct op){.used = 1, .kind = kind, .ev = e, .conn = -1, .band = -1,
+  ops[i] = (struct op){.used = 1, .kind = kind, .ev = e, .conn = -1, .wconn = -1, .band = -1,
                        .id = next_id++, .size = (uint64_t)size, .lead = lead, .rem = size};
   evs[e].unreleased -= size;
   tev(i, "release", -1, -1, -1);
@@ -759,15 +762,15 @@ int main(int argc, char **argv) {
   load_comp();
   cum = calloc(n_iter + 1, sizeof *cum);
   for (int n = 0; n < n_iter; n++) cum[n + 1] = cum[n] + comp[n];
-  if (cfg.trace > 0) {
+  if (cfg.trace > 0) { /* trace=1: 1 ms samples and events; trace=2: events only */
     char path[512];
     snprintf(path, sizeof path, "%s/trace_%d.csv", cfg.out, job);
-    if (!(trace_f = fopen(path, "w"))) die("open %s", path);
-    fprintf(trace_f, "scenario,policy,seed,job,t,op,event,iter,kind,band,want,key_pub,key_fresh,key_true,rem,size,"
+    if (cfg.trace == 1 && !(trace_f = fopen(path, "w"))) die("open %s", path);
+    if (trace_f) fprintf(trace_f, "scenario,policy,seed,job,t,op,event,iter,kind,band,want,key_pub,key_fresh,key_true,rem,size,"
                      "sent,acked,writing,cwnd,unacked,ca_state,notsent,mss,old_unacked,n_old,job_acked\n");
     snprintf(path, sizeof path, "%s/trace_events_%d.csv", cfg.out, job);
     if (!(tev_f = fopen(path, "w"))) die("open %s", path);
-    fprintf(tev_f, "scenario,policy,seed,job,t,op,event,iter,kind,type,from_band,to_band,cwnd\n");
+    fprintf(tev_f, "scenario,policy,seed,job,t,op,event,iter,kind,type,from_band,to_band,cwnd,sport\n");
   }
   prctl(PR_SET_TIMERSLACK, 1UL);
 
@@ -827,7 +830,8 @@ int main(int argc, char **argv) {
 
   for (int ci = 0; ci < n_conns; ci++) close(conns[ci].fd);
   write_csvs();
-  if (trace_f) fclose(trace_f), fclose(tev_f);
+  if (trace_f) fclose(trace_f);
+  if (tev_f) fclose(tev_f);
   fprintf(stderr, "worker %d (%s): %d iters, finish %.3f s, wasted %.3f accel-s (coll %.3f, data %.3f), "
           "%llu ops, mid-op band changes: %llu demotions, %llu in-place promotions, %llu migrations "
           "(%llu deferred, no free connection)\n", job, cfg.name, c, finish, cfg.A * (coll_stall + data_stall),

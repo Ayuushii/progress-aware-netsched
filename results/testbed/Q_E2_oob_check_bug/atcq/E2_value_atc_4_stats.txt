@@ -1,0 +1,21 @@
+params rate_mbit 1000 alpha 20 oob 1 limit 10000 flow_limit 256 idle_ms 10 unmarked_kbit 100
+qlen 0 backlog 0 flows 12 enq 908904 deq 908904
+drops total 0 flow 0 nomem 0
+flows created 12 freed 0
+band_changes inband 0 oob 1336 job_sets 12
+updates 1525 stale 0 nomatch 1 bad_lines 0
+dequeue floor 190104 prio 718800
+promotion_to_dequeue n 643 mean_ns 876906 max_ns 29951612 hist_log2us 0 1 48 237 167 93 11 8 5 1 2 14 24 29 3 0
+flow saddr daddr sport dport job band qlen gen
+flow 10.10.1.10 10.10.2.10 49538 5300 1 0 0 1525
+flow 10.10.1.10 10.10.2.10 49584 5300 2 2 0 1317
+flow 10.10.1.10 10.10.2.10 49616 5300 2 1 0 352
+flow 10.10.1.10 10.10.2.10 49598 5300 2 5 0 1318
+flow 10.10.1.10 10.10.2.10 49578 5300 2 0 0 1384
+flow 10.10.1.10 10.10.2.10 49556 5300 1 0 0 1396
+flow 10.10.1.10 10.10.2.10 49600 5300 2 2 0 1199
+flow 10.10.1.10 10.10.2.10 49548 5300 1 0 0 1509
+flow 10.10.1.10 10.10.2.10 49570 5300 2 0 0 1201
+flow 10.10.1.10 10.10.2.10 49580 5300 2 1 0 1334
+flow 10.10.1.10 10.10.2.10 49532 5300 1 0 0 1524
+flow 10.10.1.10 10.10.2.10 49610 5300 2 4 0 689
