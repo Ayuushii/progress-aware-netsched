@@ -1,0 +1,6 @@
+qdisc tbf 1: root refcnt 2 rate 979Mbit burst 16275b lat 100ms 
+ Sent 2217693021 bytes 1487113 pkt (dropped 1701, overlimits 2170703 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc atcq 10: parent 1:1 
+ Sent 2217693021 bytes 1487113 pkt (dropped 1701, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0

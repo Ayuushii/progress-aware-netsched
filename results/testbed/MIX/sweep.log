@@ -1,0 +1,101 @@
+Mon Nov 30 06:45:53 PM MST 2026
+SIM_DONE
+Mon Nov 30 06:56:21 PM MST 2026
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+== mixA fair seed 0
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.096 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.600 s, wasted 270.166 accel-s (coll 270.166, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.289 s, wasted 218.101 accel-s (coll 218.101, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 79.948 s, wasted 1250.842 accel-s (coll 1250.842, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7995 epochs, 20.5 active ops per epoch on average
+== mixA fair seed 1
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.147 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.281 s, wasted 261.202 accel-s (coll 261.202, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.541 s, wasted 215.538 accel-s (coll 215.538, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 80.600 s, wasted 1222.284 accel-s (coll 1222.284, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 8061 epochs, 19.4 active ops per epoch on average
+== mixA fair seed 2
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 59.993 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.295 s, wasted 261.686 accel-s (coll 261.686, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.052 s, wasted 209.891 accel-s (coll 209.891, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 80.261 s, wasted 1189.921 accel-s (coll 1189.921, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 8027 epochs, 19.4 active ops per epoch on average
+== mixA fair seed 3
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.118 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.664 s, wasted 265.989 accel-s (coll 265.989, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.556 s, wasted 215.427 accel-s (coll 215.427, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 79.624 s, wasted 1231.663 accel-s (coll 1231.663, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7963 epochs, 20.0 active ops per epoch on average
+== mixA fair seed 4
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.083 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.719 s, wasted 270.825 accel-s (coll 270.825, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.499 s, wasted 220.142 accel-s (coll 220.142, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 79.875 s, wasted 1228.698 accel-s (coll 1228.698, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7988 epochs, 20.0 active ops per epoch on average
+== mixA static_qos seed 0
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 1 (rn50): 487 iters, finish 65.607 s, wasted 174.061 accel-s (coll 174.061, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 68.074 s, wasted 134.650 accel-s (coll 134.650, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 72.638 s, wasted 783.043 accel-s (coll 783.043, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 4 (vis): 487 iters, finish 73.656 s, wasted 108.440 accel-s (coll 0.000, data 108.440), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7367 epochs, 18.6 active ops per epoch on average
+== mixA static_qos seed 1
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 1 (rn50): 487 iters, finish 65.803 s, wasted 181.512 accel-s (coll 181.512, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 68.519 s, wasted 135.201 accel-s (coll 135.201, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 73.295 s, wasted 754.813 accel-s (coll 754.813, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 4 (vis): 487 iters, finish 73.947 s, wasted 110.369 accel-s (coll 0.000, data 110.369), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7396 epochs, 18.3 active ops per epoch on average
+== mixA static_qos seed 2
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 1 (rn50): 487 iters, finish 65.620 s, wasted 175.919 accel-s (coll 175.919, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 68.435 s, wasted 136.038 accel-s (coll 136.038, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 4 (vis): 487 iters, finish 73.617 s, wasted 108.943 accel-s (coll 0.000, data 108.943), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 73.708 s, wasted 770.509 accel-s (coll 770.509, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7371 epochs, 18.0 active ops per epoch on average
+== mixA static_qos seed 3
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 1 (rn50): 487 iters, finish 65.964 s, wasted 179.131 accel-s (coll 179.131, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 68.738 s, wasted 138.327 accel-s (coll 138.327, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 72.686 s, wasted 787.622 accel-s (coll 787.622, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 4 (vis): 487 iters, finish 73.930 s, wasted 110.453 accel-s (coll 0.000, data 110.453), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7394 epochs, 18.3 active ops per epoch on average
+== mixA static_qos seed 4
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 1 (rn50): 487 iters, finish 65.615 s, wasted 171.278 accel-s (coll 171.278, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 67.750 s, wasted 128.168 accel-s (coll 128.168, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 72.665 s, wasted 767.183 accel-s (coll 767.183, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 4 (vis): 487 iters, finish 74.918 s, wasted 118.629 accel-s (coll 0.000, data 118.629), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7493 epochs, 18.2 active ops per epoch on average
+== mixA srpt seed 0
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.103 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 3884 demotions, 6579 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 65.253 s, wasted 89.126 accel-s (coll 89.126, data 0.000), 2080 ops, mid-op band changes: 961 demotions, 4151 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 72.951 s, wasted 409.013 accel-s (coll 409.013, data 0.000), 1948 ops, mid-op band changes: 421 demotions, 3279 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 80.153 s, wasted 1262.725 accel-s (coll 1262.725, data 0.000), 1802 ops, mid-op band changes: 4158 demotions, 11444 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 8016 epochs, 10.5 active ops per epoch on average
+Connection closed by 128.110.217.196 port 22
+RETRY 1: MIX_inband mixA fair static_qos srpt edf atc 0 1 2 3 4 rank qdisc=atcq oob=0
+Skipping BTF generation for /users/Ayushii/tb/kmod/sch_atcq.ko due to unavailability of vmlinux
+== mixA fair seed 0
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.094 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.322 s, wasted 261.119 accel-s (coll 261.119, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.399 s, wasted 219.865 accel-s (coll 219.865, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 79.818 s, wasted 1242.628 accel-s (coll 1242.628, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 7983 epochs, 20.0 active ops per epoch on average
+== mixA fair seed 1
+vlan310: tbf 979mbit burst 16384 + atcq (rate_mbit=1000 alpha=20 oob=0)
+worker 4 (vis): 487 iters, finish 60.149 s, wasted 0.000 accel-s (coll 0.000, data 0.000), 4365 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 1 (rn50): 487 iters, finish 68.231 s, wasted 259.672 accel-s (coll 259.672, data 0.000), 1948 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 3 (gpt2): 104 iters, finish 73.828 s, wasted 220.130 accel-s (coll 220.130, data 0.000), 2080 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+worker 2 (bert): 34 iters, finish 80.448 s, wasted 1212.580 accel-s (coll 1212.580, data 0.000), 1802 ops, mid-op band changes: 0 demotions, 0 in-place promotions, 0 migrations (0 deferred, no free connection)
+controller: 8045 epochs, 19.7 active ops per epoch on average
+Connection closed by 128.110.217.196 port 22
+RETRY 2: MIX_inband mixA fair static_qos srpt edf atc 0 1 2 3 4 rank qdisc=atcq oob=0
+FAILED: MIX_inband mixA fair static_qos srpt edf atc 0 1 2 3 4 rank qdisc=atcq oob=0

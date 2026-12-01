@@ -126,30 +126,47 @@ CONFIGS['NOISE'] = {
 }
 
 
-B_REF = 50e9  # reference per-node NIC (bits/s) the real jobs are placed on; sets the total load (sum rho ~0.92)
-F_MIX = 934e6 / B_REF  # every byte count scaled by this, T_c kept: each job's comm/compute ratio is unchanged
-CONFIGS['MIXED'] = {
-    'H': 20.0, 'seeds': 10, 'alpha': 0.2, 'k': 2.0, 'B': 934e6 / 8,
-    'job_types': {
-        # ResNet-50 DDP, 4 nodes x 8 A100: 25.6M params fp32 = 102.2 MB grads, 25 MB DDP buckets -> 4;
-        # ring all-reduce sends 2(N-1)/N = 1.5x per node; 256 img/GPU at 2470 img/s (AMP) -> 0.1036 s
-        'rn50': {'A': 32, 'T_c': 256 / 2470, 'f_bwd': 0.67,
-                 'buckets': {'n': 4, 'bytes': 102.2e6 / 4 * 1.5 * F_MIX}},
-        # BERT-large phase 1, 8 nodes x 8 A100: 330M params fp32 = 1.32 GB grads, 25 MB buckets -> 53; ring 1.75x;
-        # 256 seq/GPU x 4 accumulation steps at 4591/8 seq/s per GPU -> 1.784 s; buckets only in the last micro-step
+def mixed_jobs(b_ref, rn50_data):
+    """Profile-inspired, bandwidth-scaled emulations of real training jobs. [S] = sourced, [D] = derived/assumed.
+    Every byte count is scaled by 934 Mbps / b_ref (per-node NIC) and every T_c is kept, so each job's
+    communication/compute ratio rho = bytes per iteration / (link rate * T_c) is the same as at b_ref."""
+    f = 934e6 / b_ref
+    t_rn = 8 * 256 / 16621  # [S] ResNet-50 v1.5, 16,621 img/s on 8x A100 80GB, AMP (NVIDIA DeepLearningExamples);
+    #                         [D] 256 img/GPU (the script's default batch size) -> 0.123 s per iteration
+    reads = {'R': 8, 'read_bytes': 256 * 108e3 * f, 'Q': 2, 'q0': 2, 'meta_bytes': 410}
+    # reads: [D] one read per GPU per batch = 256 JPEGs x ~108 KB ([D] 144 GB / 1.33M images: Voxel51 size, TFDS count);
+    # Q = 2: [D] deliberate shallow-buffer assumption (PyTorch's prefetch_factor default 2 is per worker, so real
+    # loaders usually buffer deeper)
+    rn50 = {'A': 32, 'T_c': t_rn, 'f_bwd': 0.67,
+            'buckets': {'n': 4, 'bytes': 102.2e6 / 4 * 1.5 * f}}
+    # rn50: [D] 4 nodes x 8 GPUs; [S] 25.6M params (He et al. 2016) -> 102.2 MB fp32 grads; [S] DDP bucket_cap_mb
+    # default 25 -> [D] 4 buckets; [D] ring all-reduce 2(N-1)/N = 1.5x per node; [D] f_bwd: backward ~2x forward
+    if rn50_data:
+        rn50['data'] = dict(reads)  # Mix B: rn50 also loads its own ImageNet batches from remote storage
+    return {
+        'rn50': rn50,
+        # bert: [S] 330M params (NVIDIA BERT README) -> 1.32 GB fp32 grads, [D] 53 x 25 MB buckets; [D] 8 nodes x 8 GPUs,
+        # ring 1.75x; [S] phase 1, 256 seq/GPU, 4591 seq/s on 8x A100 (AMP); [D] extrapolation: 4 accumulation steps
+        # (NVIDIA uses 32) -> 1024 / 573.9 = 1.784 s; buckets only in the last micro-step's backward (f_bwd 1/4 x 2/3)
         'bert': {'A': 64, 'T_c': 256 * 4 / (4591 / 8), 'f_bwd': 0.17,
-                 'buckets': {'n': 53, 'bytes': 1.32e9 / 53 * 1.75 * F_MIX}},
-        # GPT-2 124M (nanoGPT), 2 nodes x 8 A100: 124M params fp32 = 496 MB grads, 25 MB buckets -> 20; ring 1.0x;
-        # nanoGPT's per-GPU work (12 x 1024 tokens x 5 micro-steps) at 4 days / 600k iters -> 0.576 s
+                 'buckets': {'n': 53, 'bytes': 1.32e9 / 53 * 1.75 * f}},
+        # gpt2: [S] 124M params (nanoGPT) -> 496 MB, [D] 20 x 25 MB buckets; [S] nanoGPT: 12 x 1024 tokens x 5 micro-steps
+        # per GPU (491,520 tokens/iter on 8 GPUs), ~300B tokens (~600k iters) in about 4 days on 8x A100 -> [D] 0.576 s;
+        # [D] extrapolation: 2 nodes (ring 1.0x) with the same per-GPU work; f_bwd 1/5 x 2/3
         'gpt2': {'A': 16, 'T_c': 4 * 86400 / 600000, 'f_bwd': 0.13,
-                 'buckets': {'n': 20, 'bytes': 496e6 / 20 * 1.0 * F_MIX}},
-        # Data-heavy vision: ResNet-50 on 1 node x 8 A100 (all-reduce stays on NVLink), JPEGs from remote storage:
-        # one read per GPU per batch = 256 x ~108 KB; DataLoader prefetch_factor default 2 -> Q = q0 = 2
-        'vis': {'A': 8, 'T_c': 256 / 2470,
-                'data': {'R': 8, 'read_bytes': 256 * 108e3 * F_MIX, 'Q': 2, 'q0': 2, 'meta_bytes': 410}},
-    },
-    'scenarios': {'mixed': ['rn50', 'bert', 'gpt2', 'vis']},
-    'changes': ['Design only (not run). Real-model jobs; bytes scaled by 934 Mbps / 50 Gbps, T_c kept.'],
+                 'buckets': {'n': 20, 'bytes': 496e6 / 20 * 1.0 * f}},
+        # vis: ResNet-50 on [D] 1 node x 8 GPUs (all-reduce stays on NVLink), every batch read from remote storage
+        'vis': {'A': 8, 'T_c': t_rn, 'data': dict(reads)},
+    }
+
+
+B_REF = {'mixA': 45e9, 'mixB': 61e9}  # [D] chosen so total rho ~0.92 in both mixes (A: 0.924, B: 0.917)
+CONFIGS['MIXED'] = {
+    'H': 60.0, 'seeds': 10, 'alpha': 0.2, 'k': 2.0, 'B': 934e6 / 8,
+    'job_types': {f'{m}_{n}': s for m in B_REF for n, s in mixed_jobs(B_REF[m], m == 'mixB').items()},
+    'scenarios': {m: [f'{m}_{n}' for n in ('rn50', 'bert', 'gpt2', 'vis')] for m in B_REF},
+    'changes': ['Profile-inspired, bandwidth-scaled emulations of real training jobs (see mixed_jobs). '
+                'Mix A: rn50 collectives only, B_ref 45 Gbps; Mix B: rn50 also reads its data, B_ref 61 Gbps.'],
 }
 
 

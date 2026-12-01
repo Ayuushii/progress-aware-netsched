@@ -23,6 +23,11 @@
 #                         update datagrams (send/ack, send0 clock), agent log (router clock)
 # Scenario dir tb/conf/<scenario>/: scenario.conf (rate_mbit, alpha, k) and job1.conf .. jobN.conf.
 set -euo pipefail
+ssh() {  # retry when the connection itself fails (exit 255: e.g. sshd dropping new handshakes); other exit codes pass through
+  local a rc=0
+  for a in 1 2 3 4 5; do command ssh "$@" && return 0 || rc=$?; [ "$rc" -eq 255 ] || return "$rc"; echo "ssh retry $a: connection failed" >&2; sleep 3; done
+  return "$rc"
+}
 [ $# -ge 4 ] || { sed -n '2,9p' "$0" >&2; exit 1; }
 EXP=$1; SCEN=$2; POLICIES=$3; SEEDS=$4; BANDS=${5:-octile}
 OVERRIDES=("${@:6}")

@@ -63,6 +63,7 @@ On the router, both linkA and linkB are VLANs on the same physical port (eno1d1)
 ## Access
 
 - send0 has its own key (`~/.ssh/id_ed25519`, comment `send0-testbed`), authorized on router and recv0, so ssh from send0 works without a forwarded agent.
+- send0's `~/.ssh/config` multiplexes ssh to router and recv0 (ControlMaster, persist 30 min): the router's sshd intermittently drops new handshakes, and `tb/run_tb.sh` also retries an ssh whose connection fails (exit 255).
 
 ## Decisions carried over from earlier testbeds
 

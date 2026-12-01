@@ -1,0 +1,5 @@
+scenario,policy,seed,bands,goodput_mbit,rcv_clamp,epoch_ms,qdisc,oob,tbf_mbit,retrans_segs,out_segs,wall_s
+mixA_smoke,fair,0,rank,934,131072,10,atcq,1,979,679,1498021,26.929
+mixA_smoke,atc,0,rank,934,131072,10,atcq,1,979,4293,1497046,25.815
+mixB_smoke,fair,0,rank,934,131072,10,atcq,1,979,1698,1489777,25.383
+mixB_smoke,atc,0,rank,934,131072,10,atcq,1,979,3184,1489488,24.524
