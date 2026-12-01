@@ -2,12 +2,14 @@
 
 A running log, one entry per phase. Plain language, for the presentation and final report.
 
+**Main claim:** realizing progress-aware scheduling on commodity TCP requires enforcement that can change priorities without disrupting ordering; the qdisc removes most of that cost. (On the testbed, atc's advantage over fair reaches 93-97% of the simulator's in E1a but only 40-47% in E2-value; see the final round.)
+
 ## Starting point (midterm, Nov 10)
 
-The simulator, 11 policies, the brute-force optimum and experiments E0 to E3 are done (see `results/SUMMARY.md`). Main results:
+The simulator, 11 policies, the brute-force optimum for the static model and experiments E0 to E3 are done (see `results/SUMMARY.md`). Main results:
 - When size and value disagree (E1a), size-based scheduling (srpt) is barely better than fair sharing. Policies that prioritise the high-accelerator collective get within 3% of the minimum stall.
 - When the high-value traffic is data, not collectives (E2-value), static class priority backfires: it wastes 4.9x what fair sharing wastes. ATC is the best non-oracle policy, at 0.83x fair.
-- Against the exact optimum on small static instances (E3), ATC averages 1.20x OPT. EDF averages 1.91x and fair sharing 14.5x.
+- On small static instances (E3), ATC averages 1.20x OPT, where OPT is the best order found by brute force over event orders. It is the optimum for that bounded static model only (no dependencies, no arrivals), not for the full dynamic problem. EDF averages 1.91x and fair sharing 14.5x.
 
 Nothing had been built on the testbed yet. The rest of the project builds the real system and checks the simulator against it.
 
@@ -259,12 +261,12 @@ Paired difference atc − fair (same seed): E2-value +4.1 on the qdisc, +11.5 on
 - This is a limitation of *periodic* out-of-band updates, not of out-of-band signalling in general. Two quantities are separate:
   - *Propagation latency* is fast: 0.21 ms from the controller's send to the agent's ack (median; p99 0.44 ms). The agent applies an update in 21 µs, and the router dequeues the promoted flow within 64 µs in 80% of cases.
   - *Freshness* is the limit: a new op on a reused connection waits up to one epoch (10 ms) for its band.
-- A second issue, reported but not fixed: the module's idle-flow timeout never frees a flow on its own lookup, so a reused connection keeps its old flow state even after a long idle period. In-band mode is unaffected, since every packet carries the band.
+- A second issue, fixed in the final round: the module's idle-flow timeout never frees a flow on its own lookup, so a reused connection keeps its old flow state even after a long idle period. In-band mode is unaffected, since every packet carries the band.
 - *Future work:* event-triggered updates, sent when an op starts and when it is re-banded, with per-connection generations, would remove the freshness gap without per-packet marking.
 
 **What's left of atc's gap, in-band at matched capacity** (stall attribution on traced runs, `results/testbed/Q_matched_attr/attribution.md`):
 - *The data job:* it now stalls in 3.1% of batches (was 9.1% on HTB + migrate). Of its pre-stall delay:
-  - *43%:* a promotion the worker decided that never reaches the router. All of these ops have already written every chunk into the socket. The worker re-marks a socket only while the op is still writing, so the qdisc never sees a newly marked packet. It's the in-band counterpart of the out-of-band publish bug: a mechanical limit of in-band signalling for small ops, not of the qdisc. It is not fixed, since the implementation is frozen.
+  - *43%:* a promotion the worker decided that never reaches the router. All of these ops have already written every chunk into the socket. The worker re-marks a socket only while the op is still writing, so the qdisc never sees a newly marked packet. It's the in-band counterpart of the out-of-band publish bug: a mechanical limit of in-band signalling for small ops, not of the qdisc. It was fixed in the final round.
   - *26%:* ATC's own choice to serve the collective first (the data job then runs at its floor, median 11.6 MB/s).
   - *Smaller causes:* the data job alone and still transferring 17%, stale controller cut points 5%, estimate error 2%, TCP blockage 1%. Stranded packets are gone (0%).
 - *The collective job:* it stalls 5.7 ms more per iteration than in the simulator (testbed worse in 65% of iterations). During its stall windows:
@@ -282,3 +284,61 @@ Paired difference atc − fair (same seed): E2-value +4.1 on the qdisc, +11.5 on
 - *pFabric:* fine-grained priority carried in each packet; the switch serves the highest-priority packet, and the flow's head packet goes first to avoid reordering.
 - *pCoflow:* changing coflow priorities without reordering, using one PIFO-style queue that keeps packet history.
 - *Ours:* priorities that change during a transfer, enforced at a real Linux router, either from packet marks or from controller updates pushed to the router, and evaluated against an accelerator-progress objective on real TCP.
+- *Crux and SAFS already use accelerator cost.* Crux ranks jobs' communication by GPU computation intensity; SAFS uses AI-runtime semantics to avoid compute bubbles. Ours is not the first to weigh GPU cost. What differs: one per-event index that covers collectives, prefetch reads and dependency-gated metadata, a ladder that measures which pieces of semantics matter, and enforcement on commodity TCP at a Linux router.
+
+## Final round (Nov 30): fixes, matched-capacity sweep, semantic ladder, noise
+
+**Fixes (module and worker):**
+- *Clean state per trial:* the module is reloaded before every run.
+- *Fairness floors:* the active-job count includes only jobs with packets queued.
+- *Idle flows:* a flow idle for more than 1 s is freed when a lookup passes it. A reused connection that went idle now starts fresh. In E1a, flows freed across the 5 atc runs fell from 210 to 39, because pooled connections are no longer torn down after 10 ms gaps.
+- *In-band promotions:* the worker keeps re-marking an op's socket on every re-band until the op completes, not just while it is still writing. This fixes the 43% "promotion never reaches the router" case. Pre-fix runs are kept as `Q_matched`.
+
+**Matched-capacity sweep** (TBF 979 Mbit, 5 policies, seeds 0-4, in-band and out-of-band; `results/testbed/Q_final_inband`, `Q_final_oob`; tables `results/testbed/Q/final_E2_value.md`, `final_E1a_mix.md`). Two runs lost their ssh connection and were rerun automatically; all 100 runs completed.
+
+atc − fair, paired per seed (mean; seeds where atc wastes less):
+
+| mechanism | E2-value | E1a |
+|---|---|---|
+| simulator (934 Mbps) | −7.42 (5/5) | −110.73 (5/5) |
+| HTB + migrate (T3) | +11.45 (0/5) | −89.96 (5/5) |
+| qdisc in-band, before the fix | +4.13 (0/5) | −86.91 (5/5) |
+| qdisc in-band, fixed | −2.99 (5/5) | −102.83 (5/5) |
+| qdisc out-of-band | −3.51 (5/5) | −107.79 (5/5) |
+
+- *E2-value:* with the in-band fix, atc now beats fair in every seed (spread −4.0 to −2.0). Out-of-band is slightly better (−4.3 to −3.2). That is 40-47% of the simulator's advantage. atc wastes 38.4 in-band and 37.8 out-of-band, against 33.9 in the simulator (45.5 before the fix, 53.8 on HTB). Out-of-band almost removes the data job's stall (0.07); what is left is the collective's extra stall, the transport overhead found in the attribution.
+- *E1a:* atc reaches 93% (in-band) and 97% (out-of-band) of the simulator's advantage over fair.
+- *atc vs static_qos and edf in E1a:* the simulator has them nearly tied (atc +1.8 vs static_qos, −0.4 vs edf). On the testbed, atc trails static_qos by +7.5 in-band and +3.3 out-of-band, and edf by +6.3 in-band. Out-of-band, it beats edf by 2.5 (4 of 5 seeds). In E2-value, atc beats both in every seed on every mechanism.
+- *Other policies:* on the qdisc (either mode), fair, static_qos and srpt are within 0-10.5 accel-s of the simulator (static_qos in E2-value is the largest gap; it was 24 on HTB). edf in E2-value is the exception: the worse the enforcement, the better edf does (HTB 116, in-band 131, out-of-band 195, simulator 206), because leaky enforcement gives the starved data job bandwidth that edf's strict order would not.
+- *Retransmits:* no qdisc drops at all. Out-of-band atc has more retransmits than in-band (E1a 969 vs 326 per run). These are timeouts on flows that wait at a low band, not losses. They were not investigated further.
+- *What this says:* the qdisc removes most of the enforcement cost. In E1a almost all of atc's advantage is realized; in E2-value, a bit under half. The rest is transport overhead the fluid model doesn't have (ack round trips, per-chunk acks, TCP dynamics).
+
+**Semantic ladder (RQ2, simulator at 10 Gbps, 10 seeds; `results/tables/LADDER.md`).** Every rung uses the same allocator and fairness floors; only what the scheduler knows changes:
+- *L0 network-only:* which ops belong to an event and how many bytes its released ops have left. Key: bytes / B, i.e. weighted SRPT over events with A = 1 and no slack.
+- *L1 + role:* op class first (collective > metadata > read), then L0.
+- *L2 + slack:* the ATC form with A = 1. Due times are known; metadata uses its batch's due time with no lead; W_e counts released ops only.
+- *L3 + accelerators:* L2 with the real A.
+- *L4 + dependencies:* full ATC (metadata lead time; unreleased buckets and reads counted in W_e).
+- *L5 oracle:* atc_oracle (true due times).
+
+| scenario | L0 | L1 | L2 | L3 | L4 | L5 |
+|---|---|---|---|---|---|---|
+| E0 mix | 35.08 | 32.96 | 32.96 | 32.96 | 32.96 | 32.96 |
+| E1a | 98.67 | 70.26 | 70.26 | 70.26 | 70.26 | 70.26 |
+| E1b | 0 | 0 | 0 | 0 | 0 | 0 |
+| E2-slack | 78.21 | 71.66 | 71.66 | 71.66 | 71.66 | 71.66 |
+| E2-value | 32.99 | 176.84 | 52.40 | 30.04 | 30.15 | 29.72 |
+| E3 static (cost/OPT) | 4.276 | 4.276 | 1.682 | 1.197 | 1.197 | 1.197 |
+
+- *Where the collective is the valuable traffic* (E0 mix, E1a, E2-slack), knowing the role closes the whole L0 → L5 gap. Nothing past L1 changes anything.
+- *Where the valuable traffic is data* (E2-value), role is harmful: L1 is the worst rung (it is static_qos). Slack recovers most of that, and A brings it to within 0.3 of the oracle. Network-only L0 happens to do well here because D's reads are smaller than C's buckets. The L0 → L5 gap is only 3.3, so gap shares are not meaningful for this row; read the absolute values.
+- *E3 static:* slack closes 84% of the gap and A the other 16%. There are no roles or dependencies in the static model.
+- *Dependencies (L4)* add nothing measurable in these scenarios (E2-value 30.04 vs 30.15, within one std). L4's extra knowledge is not shown to matter here.
+- *E1b* wastes nothing under any policy at 10 Gbps, so it can't tell the rungs apart.
+
+**Noise sensitivity (simulator, atc, 10 seeds; `results/tables/NOISE.md`):** each estimate is multiplied by a factor uniform in [1−x, 1+x]. For T_c the factor is drawn per iteration (it moves due times and slack); for A it is drawn once per job. The noise has its own RNG stream, so compute samples don't change.
+- E1a: unaffected up to ±25%; +0.4% at ±50% (the collective still ranks first).
+- E2-value: within −2.3% to +2.5% of no noise at every level. The worst case, ±50% on both T_c and A, costs +0.7 on average (worst seed +4.4), against a 4.7 advantage over fair_job and 147 over static_qos. Small noise even helps slightly (−0.6), which is within about one std and shows ATC is a heuristic, not an optimum.
+- *Conclusion:* ATC's benefit holds under crude estimates. Ordering mostly depends on large differences in A and slack, not on exact values.
+
+**Mixed workload (design only, not run):** `CONFIGS['MIXED']` in `sim/run.py`. Four jobs from real models: ResNet-50 DDP, BERT-large, GPT-2 124M and a data-heavy ResNet-50 reading remote JPEGs. Bytes are scaled by 934 Mbps / 50 Gbps and T_c is kept, so each job's communication/compute ratio is unchanged. Sources and derivations are in the config's comments.

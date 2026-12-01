@@ -19,6 +19,7 @@ class GatingEvent:
     done_at: Optional[float] = None
     stall: float = 0.0
     on_done: Optional[Callable] = None
+    A_est: Optional[float] = None  # scheduler's estimate of A (noise experiments); None = A
 
 
 @dataclass(eq=False)
@@ -76,6 +77,20 @@ class Job:
     def __post_init__(self):
         self.n_iter = len(self.comp)
         self.cum = np.concatenate([[0.0], np.cumsum(self.comp)])
+        self.tc_est = None  # scheduler's per-iteration compute-time estimates (noise experiments); None = T_c
+        self.A_est = None  # scheduler's estimate of A (noise experiments); None = A
+
+    def set_estimates(self, tc_est=None, A_est=None):
+        self.tc_est = None if tc_est is None else np.asarray(tc_est, dtype=float)
+        self.tc_cum = None if tc_est is None else np.concatenate([[0.0], np.cumsum(self.tc_est)])
+        self.A_est = A_est
+
+    def est_T(self, i):
+        return self.T_c if self.tc_est is None else self.tc_est[i]
+
+    def est_ahead(self, m, n):
+        """Estimated compute time of iterations m .. n-1."""
+        return (n - m) * self.T_c if self.tc_est is None else self.tc_cum[n] - self.tc_cum[m]
 
     @property
     def bytes_per_iter(self):
@@ -117,6 +132,7 @@ class Job:
         eng, d = self.eng, self.data
         ev = eng.new_event(self.id, 'batch', self.A, n_total=d.R + (d.meta_bytes > 0),
                            unreleased=d.batch_bytes, iter=n)
+        ev.A_est = self.A_est
         ev.on_done = lambda: eng.at(eng.t + d.T_pre, lambda: self.batch_ready(n))
         self.inflight[n] = ev
         self.batch_ev[n] = ev
@@ -144,7 +160,7 @@ class Job:
             return
         if self.state == 'compute':
             m = self.c + 1
-            tf = max(t, self.iter_start + self.T_c)
+            tf = max(t, self.iter_start + self.est_T(self.c))
             tfo = self.iter_start + self.comp[self.c]
         elif self.state == 'wait_sync':
             m, tf, tfo = self.c + 1, t, t
@@ -152,7 +168,7 @@ class Job:
             m, tf, tfo = self.c, t, t
         for n, ev in self.inflight.items():
             if ev.done_at is None:
-                ev.due = tf + (n - m) * self.T_c - self.data.T_pre
+                ev.due = tf + self.est_ahead(m, n) - self.data.T_pre
                 ev.due_oracle = tfo + self.cum[n] - self.cum[m] - self.data.T_pre
 
     # iteration loop
@@ -186,7 +202,8 @@ class Job:
         if self.buckets:
             ev = eng.new_event(self.id, 'sync', self.A, n_total=len(self.buckets),
                                unreleased=sum(b for b, _ in self.buckets), iter=self.c)
-            ev.due, ev.due_oracle = s + self.T_c, s + T
+            ev.due, ev.due_oracle = s + self.est_T(self.c), s + T
+            ev.A_est = self.A_est
             ev.on_done = self.sync_done
             self.sync_ev = ev
             for b, frac in self.buckets:

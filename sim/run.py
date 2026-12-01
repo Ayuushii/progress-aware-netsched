@@ -9,7 +9,7 @@ import pandas as pd
 from .engine import GBPS10, Engine, run_static
 from .metrics import events_df, jobs_df, offered_load
 from .offline_opt import opt_cost
-from .policies import POLICIES, Policy
+from .policies import LADDER, POLICIES, Policy
 from .workload import make_job, random_static
 
 MB = 1e6
@@ -96,6 +96,60 @@ CONFIGS['T3'] = {
                   'E2_value': ['C_value', 'D_value']},
     'changes': ['Testbed comparison (PLAN T3): E0/E1a/E2 job types with bytes scaled by 0.1 (metadata 410 B), '
                 'B = measured testbed goodput 934 Mbps.'],
+}
+
+LADDER_JOBS = {'E0': ['coll', 'data'], 'E1a': ['L', 'S'], 'E1b': ['M', 'K'], 'E2': ['C', 'D_slack', 'C_value', 'D_value']}
+CONFIGS['LADDER'] = {
+    'ladder': True, 'H': 10.0, 'seeds': 10, 'alpha': 0.2, 'k': 2.0,
+    'job_types': {n: CONFIGS[e]['job_types'][n] for e, names in LADDER_JOBS.items() for n in names},
+    'scenarios': {'E0_mix': ['coll', 'data'], 'E1a': ['L', 'S'], 'E1b': ['M', 'K'], 'E2_slack': ['C', 'D_slack'],
+                  'E2_value': ['C_value', 'D_value']},
+    'rungs': {'L0': 'L0', 'L1': 'L1', 'L2': 'L2', 'L3': 'L3', 'L4': 'L4', 'L5': 'atc_oracle'},
+    'static': {'seed': 0, 'n_instances': 200, 'n_values': [4, 6, 8], 'opt_from': 'results/raw/E3/costs.csv'},
+    'rung_info': ['L0 network-only: event membership and remaining bytes of its released ops; key W_e/B (A = 1, no slack)',
+                  'L1 + role: op class first (collective > metadata > read), then L0',
+                  'L2 + slack: ATC form, A = 1; metadata uses its batch due (no lead); W_e = released ops only',
+                  'L3 + accelerators: L2 with real A',
+                  'L4 + dependencies: full ATC (metadata lead, unreleased buckets and reads in W_e)',
+                  'L5 oracle: atc_oracle (true due times)'],
+}
+
+NOISE_JOBS = {'E1a': ['L', 'S'], 'E2': ['C_value', 'D_value']}
+CONFIGS['NOISE'] = {
+    'noise': True, 'H': 10.0, 'seeds': 10, 'alpha': 0.2, 'k': 2.0, 'policy': 'atc',
+    'job_types': {n: CONFIGS[e]['job_types'][n] for e, names in NOISE_JOBS.items() for n in names},
+    'scenarios': {'E1a': ['L', 'S'], 'E2_value': ['C_value', 'D_value']},
+    'levels': [0.1, 0.25, 0.5], 'targets': ['T_c', 'A', 'both'],
+    'noise_model': 'factor uniform in [1-x, 1+x]: drawn per iteration for the compute-time estimate T_c '
+                   '(due times and slack), once per job for A; own RNG stream [seed, job, 1000], so compute '
+                   'samples are unchanged',
+}
+
+
+B_REF = 50e9  # reference per-node NIC (bits/s) the real jobs are placed on; sets the total load (sum rho ~0.92)
+F_MIX = 934e6 / B_REF  # every byte count scaled by this, T_c kept: each job's comm/compute ratio is unchanged
+CONFIGS['MIXED'] = {
+    'H': 20.0, 'seeds': 10, 'alpha': 0.2, 'k': 2.0, 'B': 934e6 / 8,
+    'job_types': {
+        # ResNet-50 DDP, 4 nodes x 8 A100: 25.6M params fp32 = 102.2 MB grads, 25 MB DDP buckets -> 4;
+        # ring all-reduce sends 2(N-1)/N = 1.5x per node; 256 img/GPU at 2470 img/s (AMP) -> 0.1036 s
+        'rn50': {'A': 32, 'T_c': 256 / 2470, 'f_bwd': 0.67,
+                 'buckets': {'n': 4, 'bytes': 102.2e6 / 4 * 1.5 * F_MIX}},
+        # BERT-large phase 1, 8 nodes x 8 A100: 330M params fp32 = 1.32 GB grads, 25 MB buckets -> 53; ring 1.75x;
+        # 256 seq/GPU x 4 accumulation steps at 4591/8 seq/s per GPU -> 1.784 s; buckets only in the last micro-step
+        'bert': {'A': 64, 'T_c': 256 * 4 / (4591 / 8), 'f_bwd': 0.17,
+                 'buckets': {'n': 53, 'bytes': 1.32e9 / 53 * 1.75 * F_MIX}},
+        # GPT-2 124M (nanoGPT), 2 nodes x 8 A100: 124M params fp32 = 496 MB grads, 25 MB buckets -> 20; ring 1.0x;
+        # nanoGPT's per-GPU work (12 x 1024 tokens x 5 micro-steps) at 4 days / 600k iters -> 0.576 s
+        'gpt2': {'A': 16, 'T_c': 4 * 86400 / 600000, 'f_bwd': 0.13,
+                 'buckets': {'n': 20, 'bytes': 496e6 / 20 * 1.0 * F_MIX}},
+        # Data-heavy vision: ResNet-50 on 1 node x 8 A100 (all-reduce stays on NVLink), JPEGs from remote storage:
+        # one read per GPU per batch = 256 x ~108 KB; DataLoader prefetch_factor default 2 -> Q = q0 = 2
+        'vis': {'A': 8, 'T_c': 256 / 2470,
+                'data': {'R': 8, 'read_bytes': 256 * 108e3 * F_MIX, 'Q': 2, 'q0': 2, 'meta_bytes': 410}},
+    },
+    'scenarios': {'mixed': ['rn50', 'bert', 'gpt2', 'vis']},
+    'changes': ['Design only (not run). Real-model jobs; bytes scaled by 934 Mbps / 50 Gbps, T_c kept.'],
 }
 
 
@@ -203,7 +257,96 @@ def scenario_section(scen, names, df, policies, rho):
                      f"{m.loc[p, 'coll']:.3f}", f"{m.loc[p, 'data']:.3f}"]
                     + [f"{m.loc[p, f'w_{n}']:.3f}" for n in names])
     return (f'### {scen} (jobs: {", ".join(names)})\n\nrho = {rho:.3f}  \n'
-            f'minimum stall (last bucket's transfer time): {floor:.3f} accel-s\n\n' + md_table(header, rows))
+            f'minimum stall (last-bucket transfer time): {floor:.3f} accel-s\n\n' + md_table(header, rows))
+
+
+def gap_shares(vals):
+    """Share of the L0 -> L5 gap closed by each rung after L0, in percent."""
+    gap = vals[0] - vals[-1]
+    return [f'{100 * (vals[i - 1] - vals[i]) / gap:+.0f}%' if abs(gap) > 1e-9 else '-' for i in range(1, len(vals))]
+
+
+def run_ladder_exp(cfg, out_raw):
+    B, H, seeds = cfg.get('B', GBPS10), cfg['H'], cfg['seeds']
+    types, rungs = cfg['job_types'], cfg['rungs']
+    all_jobs, all_events, mean = [], [], {}
+    for scen, names in cfg['scenarios'].items():
+        specs = [types[n] for n in names]
+        for rung, pol in rungs.items():
+            w = []
+            for seed in range(seeds):
+                eng = run_once(pol, build_jobs(specs, seed, H), cfg, B)
+                jdf, edf = jobs_df(eng), events_df(eng)
+                jdf.insert(1, 'name', names)
+                for df in (jdf, edf):
+                    df.insert(0, 'seed', seed)
+                    df.insert(0, 'policy', pol)
+                    df.insert(0, 'rung', rung)
+                    df.insert(0, 'scenario', scen)
+                all_jobs.append(jdf)
+                all_events.append(edf)
+                w.append(jdf.wasted.sum())
+            mean[scen, rung] = (np.mean(w), np.std(w, ddof=1))
+    pd.concat(all_jobs).to_csv(os.path.join(out_raw, 'jobs.csv'), index=False)
+    pd.concat(all_events).to_csv(os.path.join(out_raw, 'events.csv'), index=False)
+
+    st = cfg['static']
+    opt = pd.read_csv(st['opt_from']).set_index(['n', 'instance'])
+    rng = np.random.default_rng(st['seed'])
+    rows = []
+    for n in st['n_values']:
+        for i in range(st['n_instances']):
+            inst = random_static(rng, n, B)
+            row = {'n': n, 'instance': i, 'opt': opt.loc[(n, i), 'opt']}
+            for rung, pol in rungs.items():
+                row[rung], _ = run_static(Policy(pol, k=cfg['k'], alpha=0.0), inst, B, cfg.get('epoch', 1e-3))
+            if abs(row['L4'] - opt.loc[(n, i), 'atc']) > 1e-6 * max(1.0, row['L4']):
+                raise RuntimeError(f'static instance ({n}, {i}) differs from E3')
+            rows.append(row)
+    sdf = pd.DataFrame(rows)
+    sdf.to_csv(os.path.join(out_raw, 'static_costs.csv'), index=False)
+    pos = sdf[sdf.opt > 1e-12]
+    ratio = {r: (pos[r] / pos.opt).mean() for r in rungs}
+
+    header = ['scenario'] + list(rungs)
+    body = [[scen] + [f'{mean[scen, r][0]:.2f} ± {mean[scen, r][1]:.2f}' for r in rungs] for scen in cfg['scenarios']]
+    body.append(['E3 static (mean cost/OPT)'] + [f'{ratio[r]:.3f}' for r in rungs])
+    share = [[scen, '-'] + gap_shares([mean[scen, r][0] for r in rungs]) for scen in cfg['scenarios']]
+    share.append(['E3 static', '-'] + gap_shares([ratio[r] for r in rungs]))
+    info = '\n'.join(f'- {x}' for x in cfg['rung_info'])
+    return (f'Rungs (same allocator and fairness floors; same jobs, seeds and compute samples):\n\n{info}\n\n'
+            f'## Wasted accelerator-seconds (mean ± std over {seeds} seeds); E3 row: mean cost/OPT over '
+            f'{len(pos)} static instances\n\n' + md_table(header, body) +
+            '\n\n## Share of the L0 -> L5 gap closed by each rung\n\n' + md_table(header, share))
+
+
+def run_noise_exp(cfg, out_raw):
+    B, H, seeds, pol = cfg.get('B', GBPS10), cfg['H'], cfg['seeds'], cfg['policy']
+    variants = [('none', 0.0)] + [(t, x) for t in cfg['targets'] for x in cfg['levels']]
+    rows = []
+    for scen, names in cfg['scenarios'].items():
+        specs = [cfg['job_types'][n] for n in names]
+        for target, x in variants:
+            for seed in range(seeds):
+                jobs = build_jobs(specs, seed, H)
+                for j in jobs:
+                    r = np.random.default_rng([seed, j.id, 1000])
+                    f_t, f_a = 1 + r.uniform(-x, x, j.n_iter), 1 + r.uniform(-x, x)
+                    j.set_estimates(tc_est=j.T_c * f_t if target in ('T_c', 'both') else None,
+                                    A_est=j.A * f_a if target in ('A', 'both') else None)
+                jdf = jobs_df(run_once(pol, jobs, cfg, B))
+                rows.append({'scenario': scen, 'target': target, 'level': x, 'seed': seed, 'wasted': jdf.wasted.sum(),
+                             'coll': jdf.wasted_coll.sum(), 'data': jdf.wasted_data.sum()})
+    df = pd.DataFrame(rows)
+    df.to_csv(os.path.join(out_raw, 'runs.csv'), index=False)
+    g = df.groupby(['scenario', 'target', 'level']).wasted.agg(['mean', 'std'])
+    header = ['noise on', 'level'] + [f'{s} wasted' for s in cfg['scenarios']] + [f'{s} vs no noise' for s in cfg['scenarios']]
+    body = []
+    for target, x in variants:
+        cells = [f'{g.loc[(s, target, x), "mean"]:.2f} ± {g.loc[(s, target, x), "std"]:.2f}' for s in cfg['scenarios']]
+        rel = [f'{g.loc[(s, target, x), "mean"] / g.loc[(s, "none", 0.0), "mean"]:.3f}' for s in cfg['scenarios']]
+        body.append([target, f'±{100 * x:.0f}%' if x else '-'] + cells + rel)
+    return f'Policy {pol}; noise model: {cfg["noise_model"]}.\n\n' + md_table(header, body)
 
 
 def run_static_exp(cfg, policies, out_raw):
@@ -250,7 +393,11 @@ def main():
     out_raw = os.path.join('results', 'raw', args.exp)
     os.makedirs(out_raw, exist_ok=True)
     os.makedirs(os.path.join('results', 'tables'), exist_ok=True)
-    if cfg.get('static'):
+    if cfg.get('ladder'):
+        body = run_ladder_exp(cfg, out_raw)
+    elif cfg.get('noise'):
+        body = run_noise_exp(cfg, out_raw)
+    elif cfg.get('static'):
         body = run_static_exp(cfg, args.policies, out_raw)
     else:
         body = run_jobs_exp(cfg, args.policies, args.seeds or cfg.get('seeds', 10), out_raw)

@@ -57,7 +57,7 @@ On the router, both linkA and linkB are VLANs on the same physical port (eno1d1)
 
 - `testbed/atcq_tree.sh` installs TBF (shaping) with `sch_atcq` as its child on vlan310; `testbed/restore_htb.sh` puts the HTB tree back. Module source `tb/kmod/`, built on the router against the 5.15.0-203 headers (unsigned modules load; Secure Boot off).
 - **Capacity calibration (frozen):** TBF at 1000 Mbit gives 954.5 Mbps single-flow goodput, about 2% more than HTB. At **979 Mbit** it gives 934.3 / 934.4 Mbps (two 20 s runs), matching the 934 Mbps used for worker B and the simulator; HTB measured 938.0 Mbps the same day (934.1 in T1). `tbf_mbit=979` is set in every `tb/conf/*/scenario.conf`; the module's `rate_mbit` stays 1000, so fairness floors match HTB's alpha * 1000 / N. Raw: `results/testbed/Q/calibration/`.
-- TBF burst 16 KB. Module defaults: per-flow limit 256 packets, total 10,000, idle timeout 10 ms, unmarked traffic 100 kbit/s.
+- TBF burst 16 KB. Module defaults: per-flow limit 256 packets, total 10,000, idle timeout 1 s (10 ms before the final round), unmarked traffic 100 kbit/s.
 - Router agent (`tb/agent.c`, out-of-band mode) listens on the router's control IP, UDP 5400, and accepts only send0's control IP.
 
 ## Access

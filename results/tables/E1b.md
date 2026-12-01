@@ -3,7 +3,7 @@
 ### mix (jobs: M, K)
 
 rho = 0.979  
-minimum stall (last bucket's transfer time): 0.000 accel-s
+minimum stall (last-bucket transfer time): 0.000 accel-s
 
 | policy | wasted accel-s (mean ± std) | norm. to fair_flow | above min. stall | above min. stall norm. | collective | data | job M | job K |
 |---|---|---|---|---|---|---|---|---|

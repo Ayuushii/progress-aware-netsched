@@ -58,9 +58,9 @@ MODULE_PARM_DESC(flow_limit, "per-flow queue limit in packets");
 static unsigned int unmarked_kbit = 100;
 module_param(unmarked_kbit, uint, 0644);
 MODULE_PARM_DESC(unmarked_kbit, "guaranteed rate for unmarked traffic (job 0), kbit/s");
-static unsigned int idle_ms = 10;
+static unsigned int idle_ms = 1000;
 module_param(idle_ms, uint, 0644);
-MODULE_PARM_DESC(idle_ms, "free a flow after this long with an empty queue");
+MODULE_PARM_DESC(idle_ms, "free a flow after this long with an empty queue (bounded flow lifetime)");
 
 struct atcq_key {
 	__be32 saddr, daddr;
@@ -134,16 +134,19 @@ static bool key_eq(const struct atcq_key *a, const struct atcq_key *b)
 	       a->proto == b->proto;
 }
 
-/* Find the flow; free idle flows met on the way (only flows with no packets are ever freed). */
+/* Find the flow. Flows whose queue has been empty for idle_ms are freed when met on the way,
+ * including the flow being looked up, so a reused 5-tuple never inherits stale state: its next
+ * packet starts a new flow. Only flows with no packets are ever freed. */
 static struct atcq_flow *flow_lookup(struct atcq_sched_data *q, const struct atcq_key *k, u64 now)
 {
 	struct atcq_flow *f, *found = NULL;
 	struct hlist_node *tmp;
 
 	hlist_for_each_entry_safe(f, tmp, &q->hash[atcq_hash(k)], hnode) {
-		if (key_eq(&f->key, k)) {
-			found = f;
-		} else if (!f->qlen && now - f->last_ns > (u64)idle_ms * NSEC_PER_MSEC) {
+		if (f->qlen || now - f->last_ns <= (u64)idle_ms * NSEC_PER_MSEC) {
+			if (key_eq(&f->key, k))
+				found = f;
+		} else {
 			hlist_del(&f->hnode);
 			kfree(f);
 			q->nflows--;

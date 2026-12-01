@@ -321,8 +321,12 @@ static void reband(int i, int refresh) {
   s->op = (uint32_t)o->id;
   __atomic_store_n(&s->active, 1, __ATOMIC_RELEASE);
   o->want = band;
-  if (o->conn < 0 || o->band < 0 || band == o->band || fixed_bands || (migrate && band < o->band)) return;
-  set_tos(o->conn, band);
+  /* Re-mark the op's socket on every re-band until the op completes: while it writes chunks that is
+   * conn; after its last chunk, its unacked data is on wconn, which (without migration) carries
+   * only this op until those chunks are acked. With migration, promotions never re-mark in place. */
+  int ci = o->conn >= 0 ? o->conn : migrate ? -1 : o->wconn;
+  if (ci < 0 || o->band < 0 || band == o->band || fixed_bands || (migrate && band < o->band)) return;
+  set_tos(ci, band);
   if (band > o->band) n_demote++; else n_promote++;
   tev(i, band > o->band ? "demote" : "promote", o->band, band, -1);
   o->band = band;
