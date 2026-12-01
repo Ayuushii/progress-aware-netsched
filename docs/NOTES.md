@@ -4,6 +4,13 @@ A running log, one entry per phase. Plain language, for the presentation and fin
 
 **Main claim:** realizing progress-aware scheduling on commodity TCP requires enforcement that can change priorities without disrupting ordering; the qdisc removes most of that cost. (On the testbed, atc's advantage over fair reaches 93-97% of the simulator's in E1a but only 40-47% in E2-value; see the final round.)
 
+**Headline results:**
+- With the qdisc, atc beats fair in every seed on hardware in all four scenarios (E2-value, E1a, Mix A, Mix B), in both signaling modes. That includes both realistic mixes.
+- Against static_qos, atc wins in E2-value and Mix A (in-band), is about even in Mix B, and loses slightly in E1a, the same pattern as in the simulator.
+- Static priority is strong when collectives are the valuable traffic (E1a, the mixes) and collapses when they aren't: in E2-value it wastes ~5x what fair does (simulator 5.1x, testbed 5.3x).
+- In-band signalling is the more robust design. Periodic out-of-band updates go stale on idle connections.
+- One-page summary for slides: `docs/RESULTS_SUMMARY.md`.
+
 ## Starting point (midterm, Nov 10)
 
 The simulator, 11 policies, the brute-force optimum for the static model and experiments E0 to E3 are done (see `results/SUMMARY.md`). Main results:
@@ -351,11 +358,11 @@ atc − fair, paired per seed (mean; seeds where atc wastes less):
 | gpt2 | GPT-2 124M (nanoGPT), 2 nodes (an extrapolation) | 16 | 0.576 s (about 4 days / 600k iterations) | 20 buckets (496 MB, ring 1.0x) |
 | vis | ResNet-50 on 1 node, every batch read from remote storage | 8 | 0.123 s | 8 reads of 256 JPEGs x ~108 KB; prefetch Q = 2 |
 
-- *Scaling:* a job's communication/compute ratio is rho = bytes per iteration / (link rate x T_c). T_c is kept and every byte count is multiplied by 934 Mbps / B_ref, so each rho is what it would be on a B_ref per-node NIC. B_ref sets the total load and was chosen so total rho is about 0.92 in both mixes. With the corrected ResNet-50 T_c, 50 Gbps would have given only 0.83 for Mix A.
+- *Scaling:* a job's communication/compute ratio is rho = bytes per iteration / (link rate x T_c). T_c is kept and every byte count is multiplied by 934 Mbps / B_ref, so each rho is what it would be on a B_ref per-node NIC. B_ref is the load setting, chosen so both mixes run at total rho ≈ 0.92 (45 Gbps for Mix A, 61 for Mix B). With the corrected ResNet-50 T_c, 50 Gbps would have put Mix A at only 0.83.
 - *Mix A:* the four jobs above, B_ref 45 Gbps (rho 0.924).
 - *Mix B:* Mix A plus rn50's own ImageNet data path (8 remote reads per batch, Q = 2, next to its collectives), B_ref 61 Gbps (rho 0.917).
 - H = 60 s: 487 iterations for rn50 and vis, 34 for bert, 104 for gpt2. Every job completed every iteration in every run, so a policy's cost shows up as wasted accelerator time and finish time, not lost iterations.
-- *Runs:* simulator, all 11 policies, 10 seeds; testbed at matched capacity (TBF 979), 5 policies, seeds 0-4, in-band and out-of-band. Tables: `results/testbed/MIX/mixA.md`, `mixB.md`; simulator `results/tables/MIXED.md`.
+- *Runs:* simulator, all 11 policies, 10 seeds; testbed at matched capacity (TBF 979), 5 policies, seeds 0-4, in-band and out-of-band. Tables: `results/testbed/MIX/mixA.md`, `mixB.md`; simulator `results/tables/MIXED.md`. The large raw files (events.csv and the out-of-band update logs) are gzipped (`.csv.gz`; pandas reads them directly).
 
 **Results** (wasted accel-s; "available" is the sum of A x finish time over jobs; simulator over 10 seeds, testbed over 5):
 
@@ -369,19 +376,20 @@ atc − fair, paired per seed (mean; seeds where atc wastes less):
 
 - *Fidelity:* fair on the testbed matches the simulator's total to within 0.3% in both mixes, and every job to within 5 accel-s (2.2%).
 - *atc vs fair:* atc wins every seed on every mechanism. In-band realizes 93% (Mix A) and 86% (Mix B) of the simulator's advantage; out-of-band 79% and 73%.
-- *Is the gain only from favouring BERT (A = 64)?* Mostly, yes. BERT accounts for 96-98% of atc's saving over fair on the testbed in-band and 89% in the simulator. The other three jobs net out close to even (Mix A in-band −21: rn50 −64, gpt2 −19, vis +62; Mix B in-band −12). atc moves stall from the large-A collective onto the small data job (vis, A = 8), which is exactly what the accelerator-weighted objective rewards. It does not do this by slowing any one job badly: on the testbed in-band, atc has the lowest worst-job slowdown of the five policies in both mixes (Mix A 1.21x vs fair's 1.32x; Mix B 1.11x vs 1.25x).
+- *Is the gain only from favouring BERT (A = 64)?* Mostly, yes. BERT accounts for 96-98% of atc's saving over fair on the testbed in-band and 89% in the simulator. The other three jobs net out close to even (Mix A in-band −21: rn50 −64, gpt2 −19, vis +62; Mix B in-band −12). atc moves stall from the large-A collective onto the small data job (vis, A = 8), which is exactly what the accelerator-weighted objective rewards. vis's cost is a trade-off bounded by the fairness floor: every backlogged job keeps at least α/N of the link (α = 0.2), so the data job can be slowed but not starved. atc does not slow any one job badly: on the testbed in-band, it has the lowest worst-job slowdown of all five policies in both mixes (Mix A 1.21x vs fair's 1.32x; Mix B 1.11x vs 1.25x). In Mix A, edf is marginally lower out-of-band (1.22x vs 1.23x) and in the simulator (1.19x vs 1.21x). Sweeping α (how much the floor protects small jobs) is future work.
 - *atc vs static_qos:* the mixes are mostly collectives, so collective-first priority is already close to right. atc beats static_qos in-band (Mix A 5/5 seeds, Mix B 4/5), but out-of-band it is worse (Mix A +15, 0/5 seeds; Mix B +27, 2/5).
-- *Out-of-band is worse than in-band here,* by about 80 accel-s for atc in both mixes, mostly in BERT (744 vs 666 in Mix A). Not investigated. The likely cause is the freshness limit of periodic updates: BERT's 53 connections idle about 1.7 s between iterations, so each iteration's buckets start on connections whose flow state has expired or carries an old band.
-- *Drops:* with about 100 connections sharing the router, the qdisc's total limit (10,000 packets, about Linux's fq_codel default) overflows. That gives 2,500-4,000 drops per run for fair, static_qos and edf, about 9,000 (Mix A) and 6,500 (Mix B) for atc, and almost none for srpt; the per-flow limit is never hit. Retransmits track the drops. Fair still matches the simulator, so drops don't distort it. For atc they may account for part of its remaining gap; not investigated.
+- *In-band is the more robust design.* Out-of-band is worse than in-band here, by about 80 accel-s for atc in both mixes, mostly in BERT (744 vs 666 in Mix A), and it loses to static_qos. Not investigated in detail. The likely cause is the freshness limit of periodic updates: BERT's 53 connections idle about 1.7 s between iterations, so each iteration's buckets start on connections whose flow state has expired or carries an old band: periodic updates go stale on idle connections. Event-triggered updates (sent when an op starts) are future work.
+- *Drops:* the qdisc's total buffer is 10,000 packets (about Linux's fq_codel default), ~128 ms at this rate, much deeper than a real switch's. Even so, with about 100 connections sharing the router it overflows. That gives 2,500-4,000 drops per run for fair, static_qos and edf, about 9,000 (Mix A) and 6,500 (Mix B) for atc, and almost none for srpt; the per-flow limit is never hit. Retransmits track the drops. Drops affect all policies, more under atc. Fair still matches the simulator, so drops don't distort it; for atc they may account for part of its remaining gap (not investigated).
 - *static_qos in Mix A* matches the simulator's total (1195 vs 1197) but splits it differently between the collective jobs (rn50 176 vs 470, BERT 773 vs 502). Sharing within one band differs between the qdisc (round-robin by job, then flow) and the simulator. Not investigated.
 
 **Run problems:** the router's sshd intermittently dropped new ssh connections during the handshake (probably its limit on unauthenticated connections, filled by internet scanners). Each drop failed a whole run, and the first sweep stopped after 3 failures. Fixes: `tb/run_tb.sh` now retries an ssh command whose connection fails (exit code 255) instead of failing the run, and send0 reuses one authenticated ssh connection per node (ssh multiplexing in send0's `~/.ssh/config`). The sweep then ran with each run retried on its own, and no further retries were needed.
 
 ## Limitations
 
-- *Emulated workloads:* the mixed-workload jobs are profile-inspired, bandwidth-scaled emulations, not real training. BERT's 4 accumulation steps and GPT-2 on 2 nodes are extrapolations, and B_ref is a free parameter that sets the load.
+- *Emulated workloads:* the mixed-workload jobs are profile-inspired, bandwidth-scaled emulations, not real training. BERT's 4 accumulation steps and GPT-2 on 2 nodes are extrapolations, and B_ref is the load setting (chosen so both mixes run at total rho ≈ 0.92), not a measured NIC speed.
 - *Shallow prefetch buffer (Q = 2) is an assumption.* PyTorch's `prefetch_factor` default of 2 is per DataLoader worker, so real loaders with several workers usually buffer deeper. A deeper buffer would hide more read latency and shrink the data jobs' stalls.
 - *Dependency information is untested, not shown useless:* E1b, built to need it, never stalls under any policy.
-- *Out-of-band retransmit timeouts in E1a:* a flow can wait at an inherited low band long enough for TCP to time out before the next epoch's update. In the mixes, out-of-band is also worse than in-band. Event-triggered updates are the likely fix (future work).
-- *Router buffer:* in the four-job mixes, the qdisc's 10,000-packet total limit overflows (0.2-0.6% of packets), more under atc than under fair.
+- *Out-of-band retransmit timeouts in E1a:* a flow can wait at an inherited low band long enough for TCP to time out before the next epoch's update. In the mixes, out-of-band is also worse than in-band. Periodic updates go stale on idle connections; in-band is the more robust design. Event-triggered updates are the likely fix (future work).
+- *Router buffer:* the qdisc's 10,000-packet total buffer (~128 ms at this rate) is much deeper than a real switch's, so queueing behaviour differs from a shallow-buffer fabric. In the four-job mixes it still overflows (0.2-0.6% of packets); drops affect all policies, more under atc.
+- *Fairness floor not swept:* α = 0.2 throughout; how α trades the large jobs' gain against the small data job's cost is future work.
 - *Scale:* one 1 Gbps bottleneck, one router, TCP cubic, fluid-model simulator; the testbed uses 5 seeds per point.
